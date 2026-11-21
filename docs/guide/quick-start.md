@@ -39,10 +39,10 @@ GitHub Copilot if you have them, and downloads the language models used to spot 
 minutes, once). You should end with:
 
 ```text
-Done. `pii-airlock status` shows the setup; `pii-airlock off` pauses it here.
+✨ pii-airlock 0.9.2: done. `pii-airlock status` shows the setup; `pii-airlock off` pauses it here.
 ```
 
-If a line says `[needs action]`, run what it says, then `pii-airlock init` again.
+If a line starts with `✗`, run what it says, then `pii-airlock init` again.
 
 ## 4. One last step, depending on your tool
 

@@ -295,20 +295,57 @@ def download_models(
     failed: list[str] = []
     for model in models:
         if store.stored(model) is not None:
-            typer.echo(f"{model}: already in {store.home()}", err=True)
+            typer.echo(_line("ok", model, f"already in {store.home()}", indent=0), err=True)
             continue
         try:
             path = store.install(model, progress=lambda line: typer.echo(line, err=True))
         except RuntimeError as exc:
-            typer.echo(f"{model}: {exc}", err=True)
+            typer.echo(_line("fail", model, str(exc), indent=0), err=True)
             failed.append(model)
             continue
-        typer.echo(f"{model}: installed in {path}", err=True)
+        typer.echo(_line("ok", model, f"installed in {path}", indent=0), err=True)
 
     if failed:
-        typer.echo(f"Failed to install: {', '.join(failed)}", err=True)
+        typer.echo(_line("fail", "Failed to install", ", ".join(failed), indent=0), err=True)
         raise typer.Exit(code=1)
     typer.echo("Done.", err=True)
+
+
+# Human-facing report lines (init, status, doctor, download-models). Colour is dropped
+# automatically when the output is not a terminal.
+# state -> (mark, colour of the mark and of a problem's detail)
+_MARKS = {
+    "ok": ("✓", "green"),
+    "fail": ("✗", "red"),
+    "warn": ("!", "yellow"),
+    "info": ("·", "yellow"),
+    "ready": ("✨", "green"),
+}
+
+
+def _line(state: str, name: str, detail: str = "", indent: int = 2) -> str:
+    """Coloured mark, bold name, then the detail (dimmed unless it reports a problem)."""
+    mark, colour = _MARKS[state]
+    line = " " * indent + typer.style(mark, fg=colour, bold=True) + " "
+    line += typer.style(name, bold=True)
+    if detail and detail != "ok":
+        sep = "  " if detail.startswith("(") else ": "
+        line += (typer.style(f"{sep}{detail}", fg=colour) if state in ("fail", "warn")
+                 else typer.style(f"{sep}{detail}", dim=True))
+    return line
+
+
+def _headline(state: str, text: str, name: str | None = None) -> str:
+    """Top line of a report: mark, `pii-airlock <version>`, then the verdict in colour."""
+    mark, colour = _MARKS[state]
+    return (typer.style(f"{mark} ", fg=colour, bold=True)
+            + typer.style(name or f"pii-airlock {__version__}", bold=True)
+            + typer.style(f": {text}", fg=colour, bold=True))
+
+
+def _heading(text: str, detail: str = "") -> str:
+    return typer.style(f"{text}:", bold=True) + (typer.style(f"  {detail}", dim=True)
+                                                 if detail else "")
 
 
 @app.command()
@@ -330,69 +367,77 @@ def init(
     created = init_project(root)
     if not shipped:
         trust(root)  # the config is yours (new, or already trusted)
-    typer.echo(f"[ok] {'Guarding' if created else 'Already guarding'} {root} "
-               f"(policy: .pii-airlock/config.yaml)", err=True)
+    typer.echo(_line("ok", "Guarding" if created else "Already guarding",
+                     f"{root}  (policy: .pii-airlock/config.yaml)"), err=True)
     if shipped:
-        typer.echo("[needs review] .pii-airlock/config.yaml came with the repo: only settings "
-                   "that tighten protection apply until you run `pii-airlock trust`.", err=True)
+        typer.echo(_line("warn", "Needs review",
+                         ".pii-airlock/config.yaml came with the repo: only settings that tighten "
+                         "protection apply until you run `pii-airlock trust`."), err=True)
 
     ok = True
     if hooks:
-        for line in _ensure_hooks():
-            typer.echo(line, err=True)
+        for state, name, detail in _ensure_hooks():
+            typer.echo(_line(state, name, detail), err=True)
 
     config = _build_config(None, None)
     models = _configured_models(config)
     missing = [m for m in models if not _model_installed(m)]
     if not missing:
-        typer.echo("[ok] Detection models installed", err=True)
+        typer.echo(_line("ok", "Detection models installed"), err=True)
     elif skip_models:
         ok = False
-        typer.echo(f"[needs action] Missing models: {', '.join(missing)} "
-                   "(run `pii-airlock download-models`)", err=True)
+        typer.echo(_line("fail", "Missing models", f"{', '.join(missing)} "
+                         "(run `pii-airlock download-models`)"), err=True)
     else:
         try:
             download_models(None)
-            typer.echo("[ok] Detection models installed", err=True)
+            typer.echo(_line("ok", "Detection models installed"), err=True)
         except typer.Exit as exc:
             if exc.exit_code not in (0, None):
                 ok = False
-                typer.echo("[needs action] Model setup needs manual completion.", err=True)
+                typer.echo(_line("fail", "Models",
+                                 "setup needs manual completion (`pii-airlock download-models`)"),
+                           err=True)
 
-    typer.echo("\nOptional, for chat clients (Cursor, Codex, SDKs): the gateway", err=True)
+    typer.echo("\n" + _heading("Optional, for chat clients (Cursor, Codex, SDKs)",
+                               "the gateway"), err=True)
     typer.echo("  pii-airlock proxy", err=True)
     for line in _env_export_examples(host, port)[:1]:
         typer.echo(f"  {line}", err=True)
 
+    typer.echo("", err=True)
     if not ok:
-        typer.echo("\nAlmost there: fix the [needs action] lines, then run "
-                   "`pii-airlock status`.", err=True)
+        typer.echo(_headline("fail", "almost there. Fix the ✗ lines, then run "
+                             "`pii-airlock status`."), err=True)
         raise typer.Exit(code=1)
-    typer.echo("\nDone. `pii-airlock status` shows the setup; `pii-airlock off` pauses it here.",
-               err=True)
+    typer.echo(_headline("ready", "done. `pii-airlock status` shows the setup; "
+                         "`pii-airlock off` pauses it here."), err=True)
 
 
-def _ensure_hooks() -> list[str]:
+def _ensure_hooks() -> list[tuple[str, str, str]]:
     """Install the user-level hooks for the agents found on this machine (idempotent).
 
     User level, because they stay silent outside guarded projects: one install, then
-    `pii-airlock init` per project. Nothing is written into the repo.
+    `pii-airlock init` per project. Nothing is written into the repo. Returns
+    (state, name, detail) report lines.
     """
     from . import hookinstall as hi
 
     lines = []
     if hi.claude_plugin_enabled():
-        lines.append("[ok] Claude Code: pii-airlock plugin")
+        lines.append(("ok", "Claude Code", "pii-airlock plugin"))
     elif hi.claude_present():
         _, added = hi.install("both", "user")
-        lines.append(f"[ok] Claude Code: hooks {'installed' if added else 'present'} "
-                     f"in {hi.settings_path('user')}")
+        lines.append(("ok", "Claude Code", f"hooks {'installed' if added else 'present'} "
+                      f"in {hi.settings_path('user')}"))
     if hi.copilot_present():
         path, changed = hi.install_copilot("user")
-        lines.append(f"[ok] GitHub Copilot: hook {'installed' if changed else 'present'} in {path}")
+        lines.append(("ok", "GitHub Copilot",
+                      f"hook {'installed' if changed else 'present'} in {path}"))
     if not lines:
-        lines.append("[info] No Claude Code or Copilot found: hooks not installed. "
-                     "Use the gateway, or rerun `pii-airlock init` after installing one.")
+        lines.append(("info", "No Claude Code or Copilot found",
+                      "hooks not installed. Use the gateway, or rerun `pii-airlock init` "
+                      "after installing one."))
     return lines
 
 
@@ -435,15 +480,16 @@ def status() -> None:
     config = _build_config(None, None)
     root = find_project()
     if root is not None and is_paused(root):
-        state = f"PAUSED  {root}  (`pii-airlock on` resumes)"
+        typer.echo(_headline("warn", f"paused in {root}  (`pii-airlock on` resumes)"))
     elif root is not None:
-        state = f"on      {root}"
+        typer.echo(_headline("ok", f"guarding {root}"))
     elif config.activation == "always":
-        state = "on      every directory (activation: always)"
+        typer.echo(_headline("ok", "guarding every directory (activation: always)"))
     else:
-        state = "off     not a guarded project (`pii-airlock init` guards it)"
-    typer.echo(f"status   {state}")
+        typer.echo(_headline("info", "off, not a guarded project "
+                             "(`pii-airlock init` guards it)"))
 
+    typer.echo("\n" + _heading("Hooks"))
     hooks = []
     if hi.claude_plugin_enabled():
         hooks.append("Claude Code plugin")
@@ -452,26 +498,33 @@ def status() -> None:
             hooks.append(f"Claude Code ({scope})")
         if hi.copilot_hook_installed(scope):
             hooks.append(f"Copilot ({scope})")
-    typer.echo(f"hooks    {', '.join(hooks) or 'none (`pii-airlock init` installs them)'}")
-    typer.echo(f"daemon   {_daemon_status(config)}")
+    for hook in hooks:
+        typer.echo(_line("ok", hook))
+    if not hooks:
+        typer.echo(_line("warn", "None", "`pii-airlock init` installs them"))
+    daemon = _daemon_status(config)
+    typer.echo(_line("ok" if daemon.startswith("running") else "info", "Hook daemon", daemon))
 
+    typer.echo("\n" + _heading("Policy", str(config_path(root)) if root is not None else ""))
     if root is not None:
         maps = list(maps_dir(root).glob("*.pii-map.json")) if maps_dir(root).is_dir() else []
-        typer.echo(f"policy   {config_path(root)}")
-        typer.echo(f"maps     {len(maps)} in {maps_dir(root)}")
-    typer.echo(f"allow    {', '.join(config.allow_list) or '-'}")
+        typer.echo(_line("info", "Maps", f"{len(maps)} in {maps_dir(root)}"))
+    typer.echo(_line("info", "Allow", ", ".join(config.allow_list) or "-"))
     for entity, terms in config.deny_list.items() or {"": []}.items():
-        typer.echo(f"deny     {entity + ': ' if entity else ''}{', '.join(terms) or '-'}")
+        typer.echo(_line("info", "Deny",
+                         f"{entity + ': ' if entity else ''}{', '.join(terms) or '-'}"))
     for pattern in config.custom_patterns:
-        typer.echo(f"pattern  {pattern.get('entity')}  {pattern.get('regex')}")
+        typer.echo(_line("info", "Pattern", f"{pattern.get('entity')}  {pattern.get('regex')}"))
     for entity, what in config.entity_actions.items():
-        typer.echo(f"action   {entity}: {what}")
-    typer.echo(f"decide   tools: {config.hook_decision}   prompts: {config.prompt_decision}   "
-               f"on error: {config.hook_on_error}")
+        typer.echo(_line("info", "Action", f"{entity}: {what}"))
+    typer.echo(_line("info", "Decide", f"tools: {config.hook_decision} · prompts: "
+                     f"{config.prompt_decision} · on error: {config.hook_on_error}"))
     if config.ignored_project_keys:
-        typer.echo("NOT TRUSTED: this project's config came with the repo, so only settings that "
-                   f"tighten protection apply (ignored: {', '.join(config.ignored_project_keys)}). "
-                   "Review it, then run `pii-airlock trust`.")
+        typer.echo("\n" + _line("warn", "NOT TRUSTED",
+                                "this project's config came with the repo, so only settings that "
+                                "tighten protection apply (ignored: "
+                                f"{', '.join(config.ignored_project_keys)}). "
+                                "Review it, then run `pii-airlock trust`.", indent=0))
 
 
 @app.command()
@@ -502,7 +555,7 @@ def doctor() -> None:
     # (name, state, detail): "fail" breaks the install and sets the exit code; "info" is
     # worth knowing but works.
     checks: list[tuple[str, str, str]] = [
-        ("Python", "ok", sys.executable),
+        (f"Python {sys.version.split()[0]}", "ok", f"({sys.executable})"),
         ("gateway deps", "fail" if missing_deps else "ok",
          f"missing: {', '.join(missing_deps)} (reinstall pii-airlock)" if missing_deps else "ok"),
         ("configured models", "ok" if models else "fail", ", ".join(models) or "none"),
@@ -525,12 +578,17 @@ def doctor() -> None:
                           "reinstall replaces: `pii-airlock download-models` keeps a copy "
                           f"in {store.home()}"))
 
-    failed = False
+    failures = sum(state == "fail" for _, state, _ in checks)
+    if failures:
+        plural = "s" if failures > 1 else ""
+        typer.echo(_headline("fail", f"{failures} problem{plural} to fix."), err=True)
+    else:
+        typer.echo(_headline("ready", "everything is ready."), err=True)
+    typer.echo("", err=True)
     for name, state, detail in checks:
-        typer.echo(f"[{state}] {name}: {detail}", err=True)
-        failed = failed or state == "fail"
+        typer.echo(_line(state, name, detail), err=True)
 
-    if failed:
+    if failures:
         raise typer.Exit(code=1)
 
 

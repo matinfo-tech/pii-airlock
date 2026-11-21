@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `pii-airlock doctor`, `init`, `status` and `download-models` are easier to read: the version
+  and an overall verdict come first, then one coloured line per item (`✓` ok, `✗` problem,
+  `!` needs review, `·` information). `status` groups its lines under Hooks and Policy.
+
 ## [0.9.2] - 2026-11-21
 
 ### Added

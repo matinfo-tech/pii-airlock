@@ -88,7 +88,7 @@ def test_init_never_trusts_a_config_shipped_with_the_repo(tmp_path, monkeypatch)
     project.config_path(tmp_path).write_text("hook_on_error: open\n")
     monkeypatch.chdir(tmp_path)
     result = runner.invoke(app, ["init", "--no-hooks", "--skip-models"])
-    assert "needs review" in result.output
+    assert "! Needs review" in result.output
 
 
 def test_init_skips_hooks_when_the_plugin_is_enabled(tmp_path, monkeypatch):
@@ -106,8 +106,8 @@ def test_off_on_status(tmp_path, monkeypatch):
     assert "not a guarded project" in runner.invoke(app, ["status"]).output
     assert runner.invoke(app, ["off"]).exit_code == 1
     project.init_project(tmp_path)
-    assert "on " in runner.invoke(app, ["status"]).output
+    assert "guarding" in runner.invoke(app, ["status"]).output
     assert "Paused" in runner.invoke(app, ["off"]).output
-    assert "PAUSED" in runner.invoke(app, ["status"]).output
+    assert "paused in" in runner.invoke(app, ["status"]).output
     assert (tmp_path / ".pii-airlock" / "config.yaml").is_file()  # policy kept
     assert "again" in runner.invoke(app, ["on"]).output

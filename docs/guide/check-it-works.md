@@ -8,9 +8,10 @@ Three quick tests, from simplest to most complete. None of them needs an AI acco
 pii-airlock doctor
 ```
 
-It prints one line per check. Every line should start with `[ok]`.
+It prints the installed version, then one line per check. On a healthy install the first line reads
+`everything is ready` and every check starts with `✓`. A `✗` marks a problem, a `·` is information only.
 
-| Line | Meaning if it says `fail` |
+| Line | Meaning if it shows `✗` |
 |---|---|
 | gateway deps | The installation is incomplete. Run `pipx reinstall pii-airlock`. |
 | installed models | Name-spotting models are not installed. Run `pii-airlock download-models`. |
