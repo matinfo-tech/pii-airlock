@@ -22,7 +22,7 @@ from pathlib import Path
 from pii_scrub import codenoise, daemon
 from pii_scrub.codenoise import _reads_as_a_name  # noqa: F401  (tests)
 from pii_scrub.config import Config, load_config
-from pii_scrub.engine import Detection, ScrubEngine, apply_detections
+from pii_scrub.engine import Detection, ScrubEngine, _dedupe_overlaps, apply_detections
 from pii_scrub.mapping import Mapping
 from pii_scrub.project import find_project, is_active
 from pii_scrub.token_key import token_key
@@ -213,7 +213,9 @@ def _drop_code_noise(
 
 
 def _types(results: list[tuple[str, list[Detection]]]) -> Counter:
-    return Counter(d.entity_type for _, dets in results for d in dets)
+    """Entity types of what would be replaced: overlapping detections of one value (two
+    languages, a name and its part) count once, as in the scrubbed text."""
+    return Counter(d.entity_type for _, dets in results for d in _dedupe_overlaps(dets))
 
 
 # Shown with every detection so a false positive costs one command to fix.

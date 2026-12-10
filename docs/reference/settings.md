@@ -37,6 +37,8 @@ bundled defaults → ~/.config/pii-airlock/config.yaml (you, every project)
 | `entities` | `[]` | Only these types. Empty means all. |
 | `exclude_entities` | see [What it detects](/reference/detected-types) | Types to skip |
 | `builtin_recognizers` | `true` | Use the checked recognizers (IDs, phones, secrets) |
+| `path_usernames` | `tokenize` | A person's name found in the request is also replaced in paths and file names (`/home/dupont/`). `keep` leaves them. |
+| `code_aware` | `true` | Drop names the model finds inside paths, links, identifiers and versions. See [Developer content](/reference/detected-types#developer-content). |
 | `ner_backend` | `spacy` | `spacy` or `gliner` |
 | `allow_list` | `[]` | Terms never treated as personal |
 | `deny_list` | `{}` | Terms always sensitive, grouped by label |

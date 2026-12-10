@@ -328,3 +328,21 @@ def test_unblocked_hits_keep_the_normal_flow(monkeypatch, capsys):
                {"tool_name": "Bash", "tool_input": {"command": "pay FR76 now"}},
                monkeypatch, capsys, engine=_IbanEngine, entity_actions={"EMAIL_ADDRESS": "block"})
     assert json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "ask"
+
+
+class OverlappingEngine(FakeEngine):
+    """Finds one name twice, as two languages' models do: "Jean Dupont" and "Dupont"."""
+
+    def detect(self, text, language=None):
+        i = text.find("Jean Dupont")
+        if i < 0:
+            return []
+        return [Detection("PERSON", i, i + 11, 0.85), Detection("PERSON", i + 5, i + 11, 0.85),
+                Detection("LOCATION", i, i + 4, 0.85)]
+
+
+def test_overlapping_detections_of_one_value_are_counted_once(monkeypatch, capsys):
+    out = _run(common.run_pre_tool_use, {"tool_name": "Bash", "tool_input": {
+        "command": 'echo "Jean Dupont"'}}, monkeypatch, capsys, engine=OverlappingEngine)
+    reason = json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "PERSON×1" in reason and "LOCATION" not in reason

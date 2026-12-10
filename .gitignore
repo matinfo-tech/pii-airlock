@@ -19,6 +19,7 @@ venv/
 # Local tooling
 .codegraph/
 .pii-airlock/
+uv.lock
 
 # OS
 .DS_Store

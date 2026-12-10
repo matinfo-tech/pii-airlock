@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from functools import cached_property, lru_cache
 from typing import TypeVar
 
-from . import langguess
+from . import langguess, structure
 from . import models as model_store
 from .config import Config, load_config
 from .mapping import Mapping
@@ -74,7 +74,8 @@ class ScrubEngine:
         # Model findings per (language, entities, text digest), most recent last.
         # Chat clients resend the whole conversation every turn: without this,
         # each request re-runs spaCy over the entire history.
-        self._cache: OrderedDict[tuple, tuple[Finding, ...]] = OrderedDict()
+        # Each finding may carry a 5th item, the model's part of speech (see _tag).
+        self._cache: OrderedDict[tuple, tuple[tuple, ...]] = OrderedDict()
 
     # --- lazy, expensive Presidio objects --------------------------------
 
@@ -173,11 +174,19 @@ class ScrubEngine:
         """
         if not text.strip():
             return []
-        rules = self._rules
         found = self._analyze(text, language)
-        found += _propagate(text, found, known)
+        found += self._propagate(text, found, known)
+        return self._policy(text, found) + self._rules.match(text)
+
+    def _propagate(self, text: str, found: list[Detection],
+                   known: Iterable[tuple[str, str]]) -> list[Detection]:
+        return _propagate(text, found, known,
+                          into_tokens=self.config.path_usernames != "keep")
+
+    def _policy(self, text: str, found: list[Detection]) -> list[Detection]:
+        """`found` without allow-listed terms and allowed entity types."""
         cfg = self.config
-        return [d for d in rules.filter(text, found) + rules.match(text)
+        return [d for d in self._rules.filter(text, found)
                 if cfg.action_for(d.entity_type) != "allow"]
 
     def _analyze(self, text: str, language: str | None = None,
@@ -193,14 +202,20 @@ class ScrubEngine:
             findings.extend(detect_fallback(text))
         else:
             langs = tuple(self._langs(language))
+            spans: list[tuple[int, int, bool]] | None = None
             for lang in langs:
-                for entity, start, end, score in self._model_findings(text, lang):
+                for entity, start, end, score, *tag in self._model_findings(text, lang):
                     if entity not in _NER_TYPES:
                         findings.append((entity, start, end, score))
                         continue
                     # A model reading another language's text: keep only what reads as a name.
-                    findings.extend((entity, s, e, score)
-                                    for s, e in langguess.keep(text, start, end, lang, langs))
+                    kept = langguess.keep(text, start, end, lang, langs)
+                    if self.config.code_aware and entity in structure.NER_TYPES:
+                        if spans is None:
+                            spans = structure.technical_spans(text)
+                        kept = [part for s, e in kept for part in structure.refine(
+                            text, entity, s, e, spans, tag[0] if tag else "")]
+                    findings.extend((entity, s, e, score) for s, e in kept)
         if self.config.builtin_recognizers:
             findings.extend(detect_builtin(text))
         if deobfuscate:  # PII disguised with look-alikes, escapes, "[at]", base64...
@@ -219,7 +234,8 @@ class ScrubEngine:
         ids = [(s, e) for (t, s, e) in best if t in _LONG_IDS]
         return [Detection(t, s, e, score) for (t, s, e), score in best.items()
                 if not (t == "PHONE_NUMBER" and any(a <= s and e <= b for a, b in ids))
-                and not (t == "IP_ADDRESS" and _not_a_host(text, s, e))]
+                and not (t == "IP_ADDRESS" and _not_a_host(text, s, e))
+                and not (t == "EMAIL_ADDRESS" and _SSH_REMOTE.match(text, s))]
 
     def _langs(self, language: str | None) -> list[str]:
         if self.config.ner_backend == "gliner":
@@ -231,26 +247,34 @@ class ScrubEngine:
         digest = hashlib.blake2b(text.encode("utf-8", "surrogatepass"), digest_size=16)
         return (lang, tuple(self.config.entities), digest.digest())
 
-    def _cache_put(self, key: tuple, results) -> tuple[Finding, ...]:
-        findings = tuple((r.entity_type, r.start, r.end, r.score) for r in results)
+    def _cache_put(self, key: tuple, results, doc=None) -> tuple[tuple, ...]:
+        findings = tuple((r.entity_type, r.start, r.end, r.score, _tag(doc, r.start, r.end))
+                         for r in results)
         if self.config.analysis_cache_size > 0:
             self._cache[key] = findings
             while len(self._cache) > self.config.analysis_cache_size:
                 self._cache.popitem(last=False)
         return findings
 
-    def _model_findings(self, text: str, lang: str) -> tuple[Finding, ...]:
-        """Presidio findings for one language, unfiltered (the policy applies later)."""
+    def _model_findings(self, text: str, lang: str) -> tuple[tuple, ...]:
+        """Presidio findings for one language, unfiltered (the policy applies later):
+        (entity, start, end, score, part of speech)."""
         key = self._cache_key(text, lang)
         # The lock also guards the first lazy build of _analyzer.
         with self._lock:
             if key in self._cache:
                 self._cache.move_to_end(key)
                 return self._cache[key]
-            results = self._analyzer.analyze(
-                text=text, language=lang, entities=self.config.entities or None
-            )
-            return self._cache_put(key, results)
+            analyzer = self._analyzer
+            entities = self.config.entities or None
+            process = getattr(getattr(analyzer, "nlp_engine", None), "process_text", None)
+            if process is None:
+                return self._cache_put(key, analyzer.analyze(
+                    text=text, language=lang, entities=entities))
+            artifacts = process(text, lang)
+            return self._cache_put(key, analyzer.analyze(
+                text=text, language=lang, entities=entities, nlp_artifacts=artifacts),
+                getattr(artifacts, "tokens", None))
 
     def prime(self, texts: Iterable[str], language: str | None = None) -> None:
         """Analyze `texts` as one spaCy batch per language and cache the findings.
@@ -288,7 +312,7 @@ class ScrubEngine:
                 for (text, key), (_, artifacts) in zip(todo, batch, strict=True):
                     self._cache_put(key, analyzer.analyze(
                         text=text, language=lang, entities=entities, nlp_artifacts=artifacts
-                    ))
+                    ), getattr(artifacts, "tokens", None))
 
     def _keep(self, entity_type: str, score: float) -> bool:
         """Drop allowed entities (see Config.action_for), apply thresholds."""
@@ -349,9 +373,15 @@ class ScrubEngine:
         texts = list(dict.fromkeys(texts))
         self.prime(texts)
 
-        def detect(t: str, is_code: bool, **kw) -> list[Detection]:
-            found = self.detect(t, **kw)
-            return codenoise.filter_detections(t, found) if is_code else found
+        def detect(t: str, is_code: bool, known=()) -> list[Detection]:
+            found = self.detect(t, known=known)
+            if not is_code:
+                return found
+            # In code, what does not read as a name is dropped first, then the names
+            # left are looked for again: `/home/dupont/app` in a command is replaced
+            # like in a tool result once "Jean Dupont" is found anywhere.
+            kept = codenoise.filter_detections(t, found)
+            return kept + self._policy(t, self._propagate(t, kept, known))
 
         found = [(t, d) for t in texts for d in detect(t, t in code)]
         self._check_blocked(d for _, d in found)  # before anything is minted
@@ -450,12 +480,17 @@ _NAME_STOPWORDS = {
 _MIN_TERM = 3
 
 
-def _name_parts(value: str) -> list[str]:
+def _name_parts(value: str) -> list[tuple[str, bool]]:
+    """(part, any_case) for the parts of a multi-word name worth matching on their own.
+
+    The first word matches only as written: a model span that takes in the word before
+    a name ("Ask Dupont", "Run Smith") would otherwise blank out every "ask" and "run",
+    and "Max Keller" every "max". The other words match in any case."""
     parts = re.split(r"\s+", value.strip())
     if len(parts) < 2:
         return []
     return [
-        p for p in parts
+        (p, i > 0) for i, p in enumerate(parts)
         if len(p) >= _MIN_TERM and p[0].isupper()
         and p.rstrip(".").casefold() not in _NAME_STOPWORDS
     ]
@@ -463,17 +498,24 @@ def _name_parts(value: str) -> list[str]:
 
 @lru_cache(maxsize=16)
 def _propagation_regex(terms: tuple[tuple[str, bool], ...]) -> re.Pattern:
-    """One whole-word regex for (term, case_insensitive) pairs, longest first."""
+    """One whole-word regex for (term, case_insensitive) pairs, longest first. `_` is a
+    boundary too (`Jean_Dupont_CV.pdf`): it only occurs inside technical tokens, where
+    _propagate decides."""
     def alt(items):
         return "|".join(re.escape(t) for t in sorted(items, key=len, reverse=True))
 
     folded = [t for t, ci in terms if ci]
     exact = [t for t, ci in terms if not ci]
     parts = ([f"(?i:{alt(folded)})"] if folded else []) + ([alt(exact)] if exact else [])
-    return re.compile(r"(?<!\w)(?:" + "|".join(parts) + r")(?!\w)")
+    return re.compile(r"(?<![^\W_])(?:" + "|".join(parts) + r")(?![^\W_])")
 
 
-_VERSION_BEFORE = re.compile(r"(?:\bv|\bver\.?|\bversion|\brelease|\bbuild)\s*$", re.I)
+_VERSION_BEFORE = re.compile(
+    r"(?:\bv|\bver\.?|\bversion|\brelease|\bbuild)\s*$|[A-Za-z]/$", re.I)  # Chrome/1.2.3.4
+
+
+# git@github.com:acme/app.git: a Git remote over SSH, not anyone's address.
+_SSH_REMOTE = re.compile(r"git@[\w.-]+:[\w~]")
 
 
 def _not_a_host(text: str, start: int, end: int) -> bool:
@@ -488,18 +530,40 @@ def _not_a_host(text: str, start: int, end: int) -> bool:
     return bool(_VERSION_BEFORE.search(text[max(start - 12, 0):start]))
 
 
+# What may stand next to a name inside a path or a file name.
+_SEGMENT_EDGES = "/\\"
+_SPELLED_EDGES = "_-."
+
+
+def _segment(text: str, start: int, end: int, token: tuple[int, int], spelled: bool) -> bool:
+    """Whether text[start:end] is a whole segment of the technical `token`: between
+    slashes (any case: `/home/dupont/`), or between `_`, `-`, `.` when `spelled` as the
+    name was found (`Jean_Dupont_CV.pdf`), but not inside `max-width` or `Math.max`."""
+    edges = _SEGMENT_EDGES + (_SPELLED_EDGES if spelled else "")
+    before = start == token[0] or text[start - 1] in edges
+    after = end == token[1] or text[end] in edges
+    return before and after
+
+
 def _propagate(
-    text: str, detections: list[Detection], known: Iterable[tuple[str, str]]
+    text: str, detections: list[Detection], known: Iterable[tuple[str, str]],
+    *, into_tokens: bool = True,
 ) -> list[Detection]:
     """Find other mentions of values already detected (and of person-name parts).
 
     Case: parts of a multi-word person name and the full name match in any case
-    ("Dupont", "dupont", "DUPONT" after "Jean Dupont"). A value found alone
-    ("Will", "Server") matches its exact spelling only: NER false positives on
-    common words would otherwise blank out every "will" and "server" in the
-    request, code included.
+    ("Dupont", "dupont", "DUPONT" after "Jean Dupont"), except the first word, which
+    matches as written. A value found alone ("Will", "Server") matches its exact
+    spelling only: NER false positives on common words would otherwise blank out every
+    "will" and "server" in the request, code included.
+
+    Inside a path, an identifier or another technical token (see structure.py) only a
+    person's multi-word name or its parts match, as a whole segment: a username in
+    `/home/dupont/` or `Jean_Dupont_CV.pdf`, never `bin` in every `/bin/` because a
+    model once read "bin" as a name. `into_tokens=False` leaves technical tokens alone.
     """
-    terms: dict[tuple[str, bool], tuple[str, float]] = {}
+    # (term, any_case) -> (entity, score, spelling, from a person's multi-word name)
+    terms: dict[tuple[str, bool], tuple[str, float, str, bool]] = {}
 
     def add(entity: str, value: str, score: float) -> None:
         value = value.strip()
@@ -507,10 +571,11 @@ def _propagate(
             return
         multiword = entity == "PERSON" and len(value.split()) > 1
         key = (value.casefold() if multiword else value, multiword)
-        terms.setdefault(key, (entity, score))
+        terms.setdefault(key, (entity, score, value, multiword))
         if multiword:
-            for part in _name_parts(value):
-                terms.setdefault((part.casefold(), True), (entity, score))
+            for part, any_case in _name_parts(value):
+                terms.setdefault((part.casefold() if any_case else part, any_case),
+                                 (entity, score, part, True))
 
     for d in detections:
         add(d.entity_type, text[d.start : d.end], d.score)
@@ -521,12 +586,20 @@ def _propagate(
     rx = _propagation_regex(tuple(sorted(terms)))
     lookup = {(t.casefold() if ci else t, ci): v for (t, ci), v in terms.items()}
     taken = [(d.start, d.end) for d in detections]
+    tokens: list[tuple[int, int]] | None = None
     out = []
     for m in rx.finditer(text):
         if any(m.start() < e and s < m.end() for s, e in taken):
             continue  # already detected
         word = m.group(0)
-        entity, score = lookup.get((word.casefold(), True)) or lookup[(word, False)]
+        entity, score, spelling, named = (lookup.get((word.casefold(), True))
+                                          or lookup[(word, False)])
+        if tokens is None:
+            tokens = [(s, e) for s, e, _ in structure.technical_spans(text)]
+        inside = [t for t in tokens if t[0] < m.end() and m.start() < t[1]]
+        if inside and not (into_tokens and named and all(
+                _segment(text, m.start(), m.end(), t, word == spelling) for t in inside)):
+            continue
         out.append(Detection(entity, m.start(), m.end(), score))
     return out
 
@@ -605,6 +678,23 @@ def collect_texts(run: Callable[[Callable[[str], str]], object]) -> list[str]:
 
     run(grab)
     return texts
+
+
+def _tag(doc, start: int, end: int) -> str:
+    """The model's part of speech for text[start:end]: "PROPN" when a word of it is a
+    proper noun, "OTHER" when none is, "" when the pipeline has no tagger (GLiNER's
+    tokenizer, test doubles)."""
+    char_span = getattr(doc, "char_span", None)
+    if char_span is None:
+        return ""
+    try:
+        span = char_span(start, end, alignment_mode="expand")
+    except (TypeError, ValueError, IndexError):
+        return ""
+    tags = [t.pos_ for t in span or () if t.pos_]
+    if not tags:
+        return ""
+    return "PROPN" if "PROPN" in tags else "OTHER"
 
 
 def _build_registry(languages: list[str], nlp_engine):

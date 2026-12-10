@@ -32,19 +32,49 @@ These check the number's built-in check digit, so a random number does not trigg
 | `PHONE_NUMBER` | International `+CC …` in any language, plus FR, CH, DE and IT national formats such as `06 12 34 56 78`, `079 123 45 67`, `030 12345678`, `333 1234567` | format |
 | `SECRET` | Keys for AWS, GitHub, Slack, OpenAI, Anthropic, Google and Stripe, JWTs, private keys, passwords in URLs, `password=…` values | format |
 
+## Developer content
+
+Paths, links, identifiers, versions, hashes, flags and package names are never a name. When the language
+model reads one as a person, a place or an organization (`bin` in `/usr/local/bin/tool`, `Traceback` in a
+Python error, `useState`, `Run` at the start of a command), the finding is dropped. When a finding runs into
+one (`Jean Dupont wrote /home/dev/deploy.sh`), only the words outside it are kept. What is left must still
+look like a name: `npm`, `CI` or `Compiling` do not. A single word that is all of a Markdown heading
+(`## Fixed`) or of a table column title (`| Owner | Contact |`) is a title, not a name; the table rows and a
+heading with more words (`## Call with Sarah`, `# Jean Dupont`) are still checked.
+
+This applies to every text: prompts, files, command output, gateway requests. E-mails, phones, IBANs, ids,
+secrets, your `deny_list` and your `custom_patterns` are never affected. To report every model finding
+again, set `code_aware: false`.
+
+A name found anywhere in a request is also replaced where it is a path segment or part of a file name:
+`/home/dupont/app` and `Jean_Dupont_CV.pdf` once "Jean Dupont" appears. Only a person's full name and its
+parts are looked for there: a word found on its own (`Orion`, `Will`) is never replaced inside a path, an
+identifier or a file name, and `max-width` stays as it is after "Max Keller". To leave paths and file names
+as they are, set `path_usernames: keep`. A name written only inside a file name, with nothing else naming the
+person, is not found.
+
+A Git remote such as `git@github.com:acme/app.git` is not an e-mail address, and a browser version such
+as `Chrome/131.0.0.0` is not an IP address. A variable reference such as `password: ${DB_PASSWORD}` or
+`postgres://app:$DB_PASS@db` is not a secret; one with a default value (`${DB_PASSWORD:-…}`) still is.
+
 ## Disguised values
 
 Every type above is also found when it is disguised: invisible (zero-width) characters, look-alike letters
 from other alphabets, fullwidth digits, `%40` / `&#64;` / `\u0040` escapes, `[at]` `(dot)` and
-`at … dot …` spellings, letters separated by spaces, and base64 that decodes to personal data. The
+`at … dot …` spellings, letters separated by spaces, card and account numbers with dots between the digit
+groups (`4111.1111.1111.1111`), and base64 that decodes to personal data. The
 disguised text as written is what gets replaced. Only text that contains such a disguise is analysed a
 second time, so clean text costs nothing extra.
 
 ## Ignored by default
 
-These fire on almost every date and web link, so they are off unless you ask:
+These fire on almost every date, web link and id in logs, so they are off unless you ask:
 
-`DATE_TIME`, `URL`, `NRP`, `US_DRIVER_LICENSE`, `US_BANK_NUMBER`, `US_PASSPORT`, `IN_VEHICLE_REGISTRATION`
+`DATE_TIME`, `URL`, `NRP`, `US_DRIVER_LICENSE`, `US_BANK_NUMBER`, `US_PASSPORT`, `IN_VEHICLE_REGISTRATION`,
+`UUID`
+
+A UUID is a random id for a request, a record or a trace. If your UUIDs identify people (a customer id you
+must not share), turn the type back on with `pii-airlock action UUID tokenize`.
 
 An email or name inside a link is still caught by its own recognizer.
 

@@ -23,7 +23,7 @@ score_threshold: 0.5
 entities: []
 
 # Entity types skipped unless listed in `entities` above: they fire on every
-# date, link or long number in code and shell commands. PII inside a URL (an
+# date, link, id or long number in code, logs and shell commands. PII inside a URL (an
 # email, a name) is still caught by its own recognizer. Set to [] to keep all.
 exclude_entities:
   - DATE_TIME
@@ -33,6 +33,7 @@ exclude_entities:
   - US_BANK_NUMBER
   - US_PASSPORT
   - IN_VEHICLE_REGISTRATION
+  - UUID
 
 # Terms never treated as PII, whatever the project: this tool's own name and the
 # tools it is built on, which NER models otherwise tag as people or organizations.
@@ -55,6 +56,19 @@ score_thresholds: {}
 # Built-in recognizers Presidio lacks (FR NIR, CH AHV, SIRET/SIREN, FR/CH phone
 # formats, API keys / passwords as SECRET). Checksum-validated, every language.
 builtin_recognizers: true
+
+# Developer content: paths, URLs, identifiers, versions, hashes and flags are never a
+# name. With this on, a name, place or organization the language model finds inside
+# one is dropped, and what is left of a finding must still look like a name ("Run",
+# "Traceback", "npm" do not). E-mails, phones, IBANs, ids, secrets, your deny_list and
+# custom_patterns are never affected. false = report every model finding.
+code_aware: true
+
+# A person's name found anywhere in a request is replaced wherever else it appears,
+# including as a path segment or in a file name: /home/dupont/ after "Jean Dupont",
+# Jean_Dupont_CV.pdf. A word found alone ("bin", "Server") is never looked for inside a
+# path. keep = leave paths and file names as they are, even when they hold a name.
+path_usernames: tokenize
 
 # Which model finds names, organizations and places:
 #   spacy  -> one spaCy model per language (`models:` above)

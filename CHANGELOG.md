@@ -19,6 +19,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Far fewer false alarms on developer content. Names, places and organizations that the language
+  model finds inside a path, a link, an identifier, a version, a hash, a flag or a package spec
+  are dropped (`bin` in `/usr/local/bin/tool`, `/user`, `Traceback`, `useState`), and what is left
+  of a finding must still look like a name: not a tool name (`npm`, `Docker`), not a lone
+  upper-case word (`CI`, `TODO`), not a command verb opening a line (`Run`, `Compiling`) unless
+  the model reads it as a proper noun, not a single word that is a whole Markdown heading or
+  table column title (`## Fixed`, `| Owner |`). This covers every text: prompts, files, command
+  output, gateway requests, not only shell commands. On a new corpus of 160 developer texts with
+  the default models, clean texts went from 49 of 125 to 122 of 125 and false alarms from 61 to 1
+  per 1,000 words, with the same names found. The small models (`_sm`) still flag more single
+  capitalised words (`Dec`, `Manual`): 94 of 125 clean. New setting `code_aware` (default `true`); a project that is not trusted may only
+  turn it off. A name written only inside a file name (`Jean_Dupont_CV.pdf`) is no longer found
+  on its own.
+- A value found once is looked for again more carefully. A word found on its own is no longer
+  replaced inside paths, identifiers and file names: one false alarm on `bin` used to replace
+  every `/bin/` in the request. A person's full name and its parts still are, as a whole path
+  segment or file-name part (`/home/dupont/`, `Jean_Dupont_CV.pdf`); `path_usernames: keep`
+  leaves paths alone. The first word of a name is matched only as written, so "Max Keller"
+  no longer turns `max-width` into a placeholder, nor a span such as "Ask Dupont" every "ask".
+  In gateway requests, a name found in prose is now also replaced in commands and paths of
+  tool calls: before, `/home/dupont/app` was replaced in a tool result but sent in clear in
+  the Bash command next to it.
+- `UUID` is now off by default, like `DATE_TIME` and `URL`: request, trace and record ids
+  fill every log and name no one. `pii-airlock action UUID tokenize` turns it back on.
+- Hook messages count each value once: one name found by both language models, or a name and
+  its last name, no longer shows as `PERSON×2`.
+- A Git remote over SSH (`git@github.com:acme/app.git`) is no longer an e-mail address, and a
+  browser version (`Chrome/131.0.0.0`) is no longer an IP address. A variable reference
+  (`password: ${DB_PASSWORD}`, `postgres://app:$DB_PASS@db`) is no longer a secret; one with a
+  default value (`${DB_PASSWORD:-…}`) still is.
+- Card and account numbers with dots between the digit groups (`4111.1111.1111.1111`) are now
+  found.
 - `pii-airlock doctor`, `init`, `status` and `download-models` are easier to read: the verdict
   comes first, then one coloured line per item (`✓` ok, `✗` problem, `!` needs review,
   `·` information, dimmed when not found). `doctor` starts with the version and how it was

@@ -81,5 +81,17 @@
   "ES_NIE": {
     "recall": 1.0,
     "precision": 0.95
+  },
+  "DEV": {
+    "clean": 0.72,
+    "leak_free": 0.94,
+    "intact": 0.95,
+    "max_extra_per_1k": 17
+  },
+  "DEV_HOLDOUT": {
+    "clean": 0.4,
+    "leak_free": 0.95,
+    "intact": 0.9,
+    "max_extra_per_1k": 28
   }
 }

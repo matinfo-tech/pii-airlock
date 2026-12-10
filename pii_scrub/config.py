@@ -50,6 +50,7 @@ DEFAULT_EXCLUDED_ENTITIES = (
     "US_BANK_NUMBER",
     "US_PASSPORT",
     "IN_VEHICLE_REGISTRATION",
+    "UUID",  # request, trace and record ids in every log: they name no one
 )
 
 
@@ -62,6 +63,12 @@ class Config:
     exclude_entities: list[str] = field(default_factory=lambda: list(DEFAULT_EXCLUDED_ENTITIES))
     score_thresholds: dict[str, float] = field(default_factory=dict)
     builtin_recognizers: bool = True
+    # Model findings inside paths, URLs, identifiers, versions and hashes are dropped,
+    # and what is left must be shaped like a name (see structure.py).
+    code_aware: bool = True
+    # A person's name found in the request is also replaced where it is a path segment
+    # (/home/dupont/, Jean_Dupont_CV.pdf): tokenize, or keep paths as they are.
+    path_usernames: str = "tokenize"
     analysis_cache_size: int = 2048
     ner_backend: str = "spacy"
     gliner_model: str = "urchade/gliner_multi_pii-v1"

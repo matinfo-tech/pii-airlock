@@ -1,0 +1,247 @@
+"""Technical tokens in any text, and what a language model's finding keeps around them.
+
+NER models read developer content badly: in `/user/x/bin/tool` they find an organisation
+`/user`, in `Run /usr/bin/tool --help` a person `Run`, in a stack trace a place
+`Traceback`. Paths, URLs, identifiers, versions, hashes and flags are never a name, so a
+person, place or organisation found by the model inside one is dropped, and one that
+runs into one keeps only the words outside it. The words left must then still be shaped
+like a name. Only model findings are refined: patterns (e-mail, phone, IBAN, ids,
+secrets), deny-list terms and custom patterns never are.
+
+Pure functions, no engine import: used by the engine on every text, and by codenoise.
+"""
+
+from __future__ import annotations
+
+import re
+
+from .mapping import ANY_TOKEN_RE
+
+#: Entity types only the language model finds.
+NER_TYPES = frozenset({"PERSON", "LOCATION", "ORGANIZATION", "NRP"})
+
+# A word of a name: letters, inner apostrophes and hyphens ("O'Neil", "Jean-Pierre").
+NAME_WORD = re.compile(r"[^\W\d_]+(?:['’-][^\W\d_]+)*\.?")
+_LETTERS = re.compile(r"[^\W\d_]+(?:['’-][^\W\d_]+)*")
+
+# Words that name a tool, a format, a keyword or a part of a project, never a person.
+# Capitalised, they still fill commands, logs, commit messages and code.
+TECH_WORDS = frozenset("""
+    api aws azure bash build bun cargo ci cli css docker dockerfile eslint git github gitlab
+    go gradle homebrew html http https java javascript jest json kubernetes linux macos make
+    makefile markdown maven mysql nginx node npm pnpm postgres prettier pytest python react
+    readme redis ruby ruff rust shell sql svelte terraform typescript ubuntu vite vue
+    webpack windows yaml yarn zsh
+    none null nil true false self this super props state string number boolean object array
+    error exception class function return import export default const let var async await
+    def lambda type interface enum struct impl fn void int float bool dict list tuple str
+    bytes any path config settings button input form app main index utils service model
+    view component test tests todo fixme
+    darwin unix posix wsl ios android xcode vscode vim nvim neovim emacs tmux powershell
+    cpython pypy jvm deno nodejs uv pip pipx conda poetry brew apt ripgrep grep sed awk curl
+    wget ssh sudo systemd systemctl kubectl helm minikube ansible vagrant postgresql sqlite
+    mongodb mariadb elasticsearch kibana grafana prometheus sentry jenkins circleci vercel
+    netlify heroku cloudflare nextjs nuxt angular jquery lodash axios prisma sqlalchemy
+    alembic celery rabbitmq kafka graphql grpc protobuf openapi swagger oauth jwt tls ssl
+    dns tcp udp cpu gpu ram ssd utc gmt mit gpl bsd changelog license fastapi django flask
+    pydantic presidio spacy tokio serde vitest playwright cypress babel rollup esbuild
+    tailwind tailwindcss webkit safari chrome chromium firefox mozilla gecko khtml macintosh
+    traceback stack stacktrace server client port ports flag flags host hostname localhost
+    sdk gui tui stdin stdout stderr eof nan undefined infinity warning warn info debug trace
+    fatal panic assert ok fail failed failure passed skipped pending running stopped exited
+    healthy unhealthy terminated ready status restarts age image container command created
+    filesystem size used avail mounted total pid tty stat started time mem rss vsz platform
+    rootdir collected plugin plugins version versions package packages dependencies module
+    modules release deploy staging production prod dev master origin head upstream branch
+    commit merge rebase stash diff patch fork clone checkout wip fixup feat fix chore docs
+    refactor perf revert bump compiling compiled finished updating pulled local
+    bin dir src lib tmp usr var opt etc dist assets public vendor node_modules
+    php os id ids span uuid sha hash url uri
+    run add rename replace remove delete create update install uninstall read reads write
+    writes performs executes copy recent normal maintained declined approved demande
+    iban siret siren tva avs nir ssn chf eur usd gbp
+""".split())
+
+# A word joined to a capitalised one inside a name ("McDonald", "LeBlanc", "DiCaprio").
+_NAME_PREFIXES = ("Mc", "Mac", "De", "Di", "Da", "Du", "La", "Le", "Van", "Von", "O'", "D'")
+# What may precede the first word of a line: indentation, comment and list markers, quotes.
+LINE_OPENERS = " \t#*-+>/|:;.!?\"'`"
+
+
+def is_identifier(word: str) -> bool:
+    """CamelCase like `UserService` or `setCount`, which a name is not ("McDonald" is)."""
+    for prefix in _NAME_PREFIXES:
+        if word.startswith(prefix) and len(word) > len(prefix):
+            word = word[len(prefix):]
+            break
+    return (any(a.islower() and b.isupper() for a, b in zip(word, word[1:], strict=False))
+            or _ACRONYM_PREFIX.match(word) is not None)
+
+
+# "ESNext", "XMLHttpRequest", "IOError": an acronym glued to a word.
+_ACRONYM_PREFIX = re.compile(r"[A-Z]{2,}[a-z]")
+
+
+# --- technical spans ---------------------------------------------------------
+
+_PATH_CHARS = r"[^\s\"'`<>|;,()\[\]{}]"
+# Every pattern starts where its token starts (a lookbehind on its own characters), so
+# none rescans a long run from each position inside it: linear time on any input.
+# Cut a finding that runs into one: these are never part of a name.
+_STRONG = [re.compile(p) for p in (
+    r"(?<![a-zA-Z0-9+.-])[a-zA-Z][a-zA-Z0-9+.-]*://[^\s?#\"'`<>()\[\]{}]*",  # URL to its query
+    r"(?<![\w-])[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b",
+    r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,}\b",             # hex hash, git sha
+    r"(?<![\w.])v?\d+(?:\.\d+)+(?:[-+][0-9A-Za-z.]+)*\b",             # version, dotted number
+    r"(?<![\w/\\.~])(?:~|\.{1,2})?/{1,2}[\w.@%+~*-]" + _PATH_CHARS + r"*",  # /abs ~/x ./x
+    r"\b[A-Za-z]:\\" + _PATH_CHARS + r"*",                            # C:\Windows
+    r"(?<![\w.-])[\w-]+(?:\.[\w-]+)*\.[a-z][a-z0-9]{0,9}\b",          # file.ext, Math.max
+    r"(?<![\w>-])\w+(?:->\w+)+",                                      # PHP $obj->method
+    r"(?<![\w.])\w+(?:\.\w+){2,}\b",                                  # a.b.c chains
+    r"(?<![\w:])\w+(?:::\w+)+",                                       # Rust and C++ paths
+    r"\b\w*[A-Za-z0-9]_[A-Za-z0-9]\w*",                               # snake_case
+    r"(?<![\w-])--?[a-z][\w-]*",                                      # --flag, -rw-r--r--
+    r"(?<![\w.-])\w[\w.-]*(?==)",                                     # KEY= (not the value)
+    r"(?<![\w.-])\w[\w.-]*(?=:\w)",                                   # node:internal
+    r"(?<![\w.-])[\w.-]+(?:\[[\w,]+\])?(?:[<>=!~]=|[<>]|@\^?)[\w.*^~<>=,!-]+",  # pyyaml>=6
+    r"(?<![\w.])\.[\w-]+/?",                                          # .env, .venv/
+    r"(?<![\w*])\*{1,2}(?:\.[\w*]+|/[\w*./]*)?",                      # *.log, **/x
+    r"\b[a-z_]\w*\([^()\s]*\)",                                       # render(user)
+    r"\[[a-z0-9_.-]+\]",                                              # [logging], [1.4.2]
+)]
+# Drop a finding that lies wholly inside one; a finding running past keeps its words.
+_WEAK = [re.compile(p) for p in (
+    r"(?<![\w-])[a-z0-9]+(?:-[a-z0-9]+)+\b",                          # max-width
+    r"\b\w+(?=\()",                                                   # call(
+    r"(?<![\w-])[A-Z][a-z]+(?:-[a-z]+)+\b",                           # Fast-forward
+    r"\b(?=\w*\d)(?=\w*[A-Za-z])\w+\b",                               # letters and digits
+)]
+_RELATIVE_PATH = re.compile(r"(?<![\w/@.-])[\w.@-]+(?:/[\w.@-]+)+/?")
+_WORDLIKE = re.compile(r"\b[A-Za-z][A-Za-z0-9]*\b")
+
+
+def _technical_path(path: str) -> bool:
+    """A relative path, unlike "Paris/Lyon" or "Documents/Jean": three segments or more,
+    a file extension, or nothing capitalised."""
+    parts = [p for p in path.split("/") if p]
+    return (len(parts) >= 3 or "." in parts[-1].lstrip(".")
+            or not any(p[:1].isupper() for p in parts))
+
+
+def technical_spans(text: str) -> list[tuple[int, int, bool]]:
+    """(start, end, strong) of every technical token in `text`."""
+    spans = [(m.start(), m.end(), True) for m in ANY_TOKEN_RE.finditer(text)]
+    for rx in _STRONG:
+        spans += [(m.start(), m.end(), True) for m in rx.finditer(text) if m.end() > m.start()]
+    spans += [(m.start(), m.end(), True) for m in _RELATIVE_PATH.finditer(text)
+              if _technical_path(m.group())]
+    for rx in _WEAK:
+        spans += [(m.start(), m.end(), False) for m in rx.finditer(text)]
+    spans += [(m.start(), m.end(), False) for m in _WORDLIKE.finditer(text)
+              if is_identifier(m.group())]
+    return spans
+
+
+# --- refining a model finding ------------------------------------------------
+
+
+def _line_start(text: str, start: int) -> bool:
+    return not text[:start].rsplit("\n", 1)[-1].strip(LINE_OPENERS)
+
+
+def _pieces(text: str, start: int, end: int,
+            cuts: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """The parts of text[start:end] outside `cuts`, one per line, trimmed to words."""
+    out, pos = [], start
+    for s, e in sorted(cuts) + [(end, end)]:
+        if s > pos:
+            for m in re.finditer(r"[^\n]+", text[pos:min(s, end)]):
+                words = list(NAME_WORD.finditer(text, pos + m.start(), pos + m.end()))
+                if words:
+                    out.append((words[0].start(), words[-1].end()))
+        pos = max(pos, e)
+        if pos >= end:
+            break
+    return out
+
+
+_HEADING = re.compile(r" {0,3}#{1,6}[ \t]")
+_TABLE_RULE_CHARS = frozenset("|-: \t")
+
+
+def _whole_title(text: str, start: int, end: int) -> bool:
+    """Whether text[start:end] is all of a Markdown heading or of a table header cell.
+
+    Both name a section or a column ("## Fixed", "| Owner | Contact |"). Table rows
+    below the header, and a heading with more words ("## Call with Sarah"), are prose.
+    """
+    line_start = text.rfind("\n", 0, start) + 1
+    line_end = text.find("\n", end)
+    line_end = len(text) if line_end < 0 else line_end
+    heading = _HEADING.match(text, line_start, line_end)
+    if heading:
+        title = text[heading.end():line_end]
+    else:
+        rule_end = text.find("\n", line_end + 1)
+        rule = text[line_end + 1:] if rule_end < 0 else text[line_end + 1:rule_end]
+        if line_end == len(text) or "---" not in rule or not set(rule) <= _TABLE_RULE_CHARS:
+            return False
+        left = text.rfind("|", line_start, start)
+        right = text.find("|", end, line_end)
+        title = text[left + 1 if left >= 0 else line_start:right if right >= 0 else line_end]
+    return _LETTERS.findall(title) == _LETTERS.findall(text, start, end)
+
+
+def _shaped_like_a_name(text: str, entity: str, start: int, end: int, tag: str) -> bool:
+    """Whether what is left of a finding can still be a name.
+
+    `tag` is the model's part of speech for the finding: "PROPN" when a word of it is a
+    proper noun, "OTHER" when none is, "" when unknown (patterns, GLiNER, tests).
+    """
+    words = [w.rstrip(".") for w in _LETTERS.findall(text, start, end) if len(w) > 1]
+    if not words or all(w.casefold() in TECH_WORDS for w in words):
+        return False
+    if any(is_identifier(w) for w in words):
+        return False
+    # One word as a whole title ("## Fixed", "## Billing API"); "# Jean Dupont" is a name.
+    if len([w for w in words if w.casefold() not in TECH_WORDS]) == 1 and _whole_title(
+            text, start, end):
+        return False
+    capitalised = [w for w in words if w[0].isupper() and not w.isupper()]
+    shouting = all(w.isupper() for w in words)
+    if entity != "PERSON":  # organisations and places are proper nouns
+        return bool(capitalised)
+    if len(words) > 1:
+        return True  # "jean dupont", "JEAN DUPONT": people type names any way they like
+    word = words[0]
+    if shouting:
+        return tag == "PROPN" and len(word) >= 4
+    if not capitalised:
+        return tag in ("PROPN", "")  # "ask sarah": only if the model saw a proper noun
+    # A capitalised word opening a line is a verb or a label ("Run", "Compiling") unless
+    # the model read it as a proper noun.
+    return tag in ("PROPN", "") or not _line_start(text, start)
+
+
+def refine(text: str, entity: str, start: int, end: int,
+           spans: list[tuple[int, int, bool]], tag: str = "") -> list[tuple[int, int]]:
+    """The parts of a model finding at text[start:end] that still count (see module doc).
+
+    Dropped when it lies inside a technical token; cut where it runs into a strong one
+    (what is left needs a capitalised word); split at line breaks; each remaining part
+    kept only if shaped like a name."""
+    if entity not in NER_TYPES:
+        return [(start, end)]
+    if any(s <= start and end <= e for s, e, _ in spans):
+        return []
+    cuts = [(s, e) for s, e, strong in spans if strong and s < end and start < e]
+    return [(s, e) for s, e in _pieces(text, start, end, cuts)
+            if not any(a <= s and e <= b for a, b, _ in spans)
+            and _shaped_like_a_name(text, entity, s, e, tag)
+            and (not cuts or _capitalised(text, s, e))]
+
+
+def _capitalised(text: str, start: int, end: int) -> bool:
+    """What is left of a finding cut by a technical token counts only with a capitalised
+    word, as with allow-list terms: "run" in "run pii-airlock:setup" is not a name."""
+    return any(w[0].isupper() for w in _LETTERS.findall(text, start, end))
