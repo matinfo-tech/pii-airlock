@@ -44,32 +44,27 @@ _SIGNED_BLOCKS = frozenset({"thinking", "redacted_thinking"})
 #: Request keys whose string values are never scrubbed: protocol structure the API
 #: validates (model, role, type, ids, tool names), opaque blobs the provider signed or
 #: encrypted, and credentials meant for the provider. Every other string is scrubbed.
+#: A key is structure only where the API put it: an object or a list under one of these
+#: keys is swept like any other, and free-form JSON has no structural key at all (see
+#: _sweep_data and _MAP_KEYS).
 STRUCTURAL_KEYS = frozenset({
     "model", "role", "type", "object", "name", "id", "tool_use_id", "tool_call_id",
     "call_id", "item_id", "previous_response_id", "file_id", "cachedContent",
     "media_type", "mime_type", "mimeType", "detail", "format", "language", "outcome",
     "signature", "encrypted_content", "authorization_token", "cache_control",
 })
+#: Structural keys whose value is a small protocol object, kept whole.
+_PROTOCOL_OBJECTS = frozenset({"cache_control"})
 
-
-def _deep(value: Any, transform: Transform) -> Any:
-    """Apply `transform` to every string value (not key) in a JSON tree."""
-    if isinstance(value, str):
-        return transform(value)
-    if isinstance(value, list):
-        return [_deep(v, transform) for v in value]
-    if isinstance(value, dict):
-        return {k: _deep(v, transform) for k, v in value.items()}
-    return value
-
-
-def _json_text(text: str, transform: Transform) -> str:
-    """Transform the string values inside a JSON-encoded string."""
-    try:
-        parsed = json.loads(text)
-    except ValueError:
-        return transform(text)
-    return json.dumps(_deep(parsed, transform), ensure_ascii=False)
+#: Where a tool call or its result holds free-form JSON, by the key of the object
+#: around it (Gemini). Anthropic's is the ``input`` of a ``*tool_use`` block.
+_TOOL_DATA_KEYS = {"functionCall": "args", "function_call": "args",
+                   "functionResponse": "response", "function_response": "response"}
+#: JSON Schema keywords whose value is sample data, an object included.
+_SCHEMA_DATA_KEYS = frozenset({"default", "examples", "const"})
+#: Maps whose keys the developer chose: request metadata, prompt variables, a shell
+#: call's environment, MCP headers. A string under any of their keys is data.
+_MAP_KEYS = frozenset({"metadata", "variables", "env", "headers"})
 
 
 def _mapping_of(restore: Transform) -> Mapping | None:
@@ -188,38 +183,72 @@ def _sweep_string(value: str, transform: Transform, mime: str | None = None,
     return transform(value)
 
 
-def _sweep(value: Any, transform: Transform, code: bool = False) -> Any:
-    """Scrub every string in a request body, except protocol structure.
+def _sweep_data(value: Any, transform: Transform, code: bool = False) -> Any:
+    """Scrub every string of free-form JSON: tool arguments, tool results, schema samples.
 
-    Deny by default: a field this module has never heard of is scrubbed too, so a new
-    provider feature cannot leak by omission. Left alone, and covered by
-    tests/test_gateway_leaks.py: the values of STRUCTURAL_KEYS, Anthropic's signed
-    thinking blocks, and binary data (base64 images, audio, PDFs). Base64 *text*
-    (a text/plain document, a CSV inline part) is decoded, scrubbed and re-encoded.
-    JSON-encoded strings (tool-call ``arguments``) are parsed so NER sees the values.
+    Its keys are the tool author's, not the API's, so none of them is structure here:
+    the ``name`` of `create_contact(name="Jean Dupont")` is data like any other. Values
+    under _CODE_KEYS (a command, a path) are code-like.
     """
     if isinstance(value, str):
         return _sweep_string(value, transform, code=code)
     if isinstance(value, list):
-        return [_sweep(v, transform, code) for v in value]
+        return [_sweep_data(v, transform, code) for v in value]
+    if isinstance(value, dict):
+        return {k: _sweep_data(v, transform, code or k in _CODE_KEYS)
+                for k, v in value.items()}
+    return value
+
+
+def _json_arguments(text: str, transform: Transform, code: bool = False) -> str:
+    """Scrub the values inside a JSON-encoded string of tool arguments."""
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        return _sweep_string(text, transform, code=code)
+    return json.dumps(_sweep_data(parsed, transform, code), ensure_ascii=False)
+
+
+def _sweep(value: Any, transform: Transform, code: bool = False,
+           holder: str | None = None) -> Any:
+    """Scrub every string in a request body, except protocol structure.
+
+    Deny by default: a field this module has never heard of is scrubbed too, so a new
+    provider feature cannot leak by omission. Left alone, and covered by
+    tests/test_gateway_leaks.py: the string values of STRUCTURAL_KEYS in protocol
+    objects, Anthropic's signed thinking blocks, and binary data (base64 images, audio,
+    PDFs). Base64 *text* (a text/plain document, a CSV inline part) is decoded, scrubbed
+    and re-encoded. JSON-encoded strings (tool-call ``arguments``) are parsed so NER
+    sees the values. `holder` is the key `value` sits under.
+    """
+    if isinstance(value, str):
+        return _sweep_string(value, transform, code=code)
+    if isinstance(value, list):
+        return [_sweep(v, transform, code, holder) for v in value]
     if not isinstance(value, dict) or value.get("type") in _SIGNED_BLOCKS:
         return value
+    kind = value.get("type")
+    tool_data = ("input" if isinstance(kind, str) and kind.endswith("tool_use")
+                 else _TOOL_DATA_KEYS.get(holder))
+    developer_map = holder in _MAP_KEYS
     mime = next((value[k] for k in _MIME_KEYS if isinstance(value.get(k), str)), None)
     # Anthropic's {"type": "text", "media_type": "text/plain", "data": ...} is plain text.
-    base64_source = value.get("type") == "base64" or (mime is not None
-                                                      and value.get("type") != "text")
+    base64_source = kind == "base64" or (mime is not None and kind != "text")
     out = {}
     for key, v in value.items():
-        if key in STRUCTURAL_KEYS:
+        if key == tool_data or key in _SCHEMA_DATA_KEYS:
+            out[key] = _sweep_data(v, transform, code)
+        elif (key in STRUCTURAL_KEYS and not developer_map
+              and (not isinstance(v, dict | list) or key in _PROTOCOL_OBJECTS)):
             out[key] = v
         elif key in _JSON_TEXT_KEYS and isinstance(v, str):
-            out[key] = _json_text(v, lambda t: _sweep_string(t, transform, code=code))
+            out[key] = _json_arguments(v, transform, code)
         elif key == "data" and isinstance(v, str) and base64_source:
             out[key] = _sweep_string(v, transform, mime or "application/octet-stream")
         else:
             nested = code or key in _CODE_KEYS or (key in _DEFINITION_KEYS
                                                    and isinstance(v, dict | list))
-            out[key] = _sweep(v, transform, nested)
+            out[key] = _sweep(v, transform, nested, key)
     return out
 
 

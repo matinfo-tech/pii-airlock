@@ -7,7 +7,10 @@ adapter with a transform that marks what it saw. A canary left untouched is a
 field that would leave the machine without being checked.
 
 Only the keys in ``payload.STRUCTURAL_KEYS`` (model, role, ids, signatures...) and
-binary data are exempt, and each exemption is tested on its own below.
+binary data are exempt, and each exemption is tested on its own below. A structural key
+is structure only where the API put it: inside free-form JSON (tool arguments and
+results, metadata, prompt variables), marked ``Data`` below, a ``name`` or an ``id`` is
+data like any other.
 """
 
 from __future__ import annotations
@@ -25,12 +28,30 @@ from pii_scrub.payload import STRUCTURAL_KEYS, get_adapter, scrub_payload
 _CANARY = re.compile(r"zq\d+zq")
 _B64_PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 4).decode()
 
+
+class Data(dict):
+    """Free-form JSON in a request body: every string in it must be scrubbed, whatever
+    its key. Labelled by hand, so the fuzz does not repeat the gateway's own idea of
+    where such data lives."""
+
+
+class Map(dict):
+    """A map whose keys the developer chose (metadata, prompt variables, environment,
+    headers): a string under any of its keys must be scrubbed. An object it holds is a
+    protocol object again."""
+
+
+def _named_like_structure() -> dict:
+    """One value under every structural key name, as a tool author might use them."""
+    return {key: f"{key} value" for key in sorted(STRUCTURAL_KEYS)}
+
+
 OPENAI_CHAT = {
     "model": "gpt-5",
     "user": "end-user",
     "safety_identifier": "end-user",
     "prompt_cache_key": "key",
-    "metadata": {"customer": "acme"},
+    "metadata": Map({"customer": "acme", **_named_like_structure()}),
     "stop": ["stop here"],
     "prediction": {"type": "content", "content": "predicted file content"},
     "response_format": {"type": "json_schema", "json_schema": {
@@ -39,8 +60,12 @@ OPENAI_CHAT = {
             "type": "string", "description": "field description", "enum": ["a value"]}}}}},
     "tools": [{"type": "function", "function": {
         "name": "lookup", "description": "tool description",
-        "parameters": {"type": "object", "properties": {"q": {
-            "type": "string", "description": "param description"}}}}}],
+        "parameters": {"type": "object", "properties": {
+            "q": {"type": "string", "description": "param description"},
+            # A property named like a structural key: its schema is still swept.
+            "name": {"type": "string", "description": "name description",
+                     "default": Data({"name": "default value"}),
+                     "examples": [Data({"id": "example value"})]}}}}}],
     "tool_choice": {"type": "function", "function": {"name": "lookup"}},
     "messages": [
         {"role": "developer", "content": "developer prompt"},
@@ -64,16 +89,18 @@ OPENAI_RESPONSES = {
     "model": "gpt-5",
     "instructions": "system instructions",
     "previous_response_id": "resp_1",
-    "prompt": {"id": "pmpt_1", "version": "2", "variables": {"customer": "variable value"}},
+    "prompt": {"id": "pmpt_1", "version": "2", "variables": Map({
+        "customer": "variable value", "name": "variable named name",
+        "attachment": {"type": "input_text", "text": "variable part"}})},
     "text": {"format": {"type": "json_schema", "name": "out",
                         "schema": {"type": "object", "description": "schema text"}}},
-    "metadata": {"ticket": "metadata value"},
+    "metadata": Map({"ticket": "metadata value", **_named_like_structure()}),
     "tools": [
         {"type": "function", "name": "lookup", "description": "tool description",
          "parameters": {"type": "object", "properties": {"q": {"description": "param"}}}},
         {"type": "web_search", "user_location": {"type": "approximate", "city": "a city"}},
         {"type": "mcp", "server_label": "crm", "server_url": "https://mcp.example.com",
-         "headers": {"X-Note": "header value"}},
+         "headers": Map({"X-Note": "header value", "name": "header named name"})},
     ],
     "input": [
         {"role": "user", "content": [
@@ -94,7 +121,8 @@ OPENAI_RESPONSES = {
         {"type": "computer_call_output", "call_id": "call_3",
          "output": {"type": "input_image", "image_url": "https://example.com/s.png"}},
         {"type": "local_shell_call", "call_id": "call_4", "action": {
-            "type": "exec", "command": ["cat", "a file"], "env": {"NAME": "env value"}}},
+            "type": "exec", "command": ["cat", "a file"],
+            "env": Map({"NAME": "env value", "name": "env named name"})}},
         {"type": "mcp_call", "id": "mcp_1", "server_label": "crm", "name": "find",
          "arguments": json.dumps({"who": "mcp argument"}), "output": "mcp output"},
     ],
@@ -136,9 +164,12 @@ ANTHROPIC = {
         {"role": "assistant", "content": [
             {"type": "text", "text": "assistant text"},
             {"type": "tool_use", "id": "toolu_1", "name": "lookup",
-             "input": {"q": "tool input", "nested": ["deep value"]}},
+             "input": Data({"q": "tool input", "nested": ["deep value"],
+                            "contact": _named_like_structure(), **_named_like_structure()})},
             {"type": "server_tool_use", "id": "srvtoolu_1", "name": "web_search",
-             "input": {"query": "search query"}},
+             "input": Data({"query": "search query", "name": "server tool name"})},
+            {"type": "mcp_tool_use", "id": "mcptoolu_1", "name": "create_contact",
+             "server_name": "crm", "input": Data(_named_like_structure())},
             {"type": "web_search_tool_result", "tool_use_id": "srvtoolu_1", "content": [
                 {"type": "web_search_result", "title": "web title", "url": "https://x.io",
                  "encrypted_content": "opaque"}]},
@@ -172,12 +203,14 @@ GEMINI = {
         ]},
         {"role": "model", "parts": [
             {"text": "model text"},
-            {"functionCall": {"name": "lookup", "args": {"q": "call arg", "n": ["deep"]}}},
+            {"functionCall": {"name": "lookup", "args": Data({
+                "q": "call arg", "n": ["deep"], **_named_like_structure()})}},
             {"executableCode": {"language": "PYTHON", "code": "print('code text')"}},
             {"codeExecutionResult": {"outcome": "OUTCOME_OK", "output": "code output"}},
         ]},
         {"role": "user", "parts": [
-            {"functionResponse": {"name": "lookup", "response": {"result": "fn result"}}},
+            {"functionResponse": {"name": "lookup", "response": Data({
+                "result": "fn result", "rows": [_named_like_structure()]})}},
         ]},
     ],
 }
@@ -196,8 +229,10 @@ IDS = ["openai-chat", "openai-responses", "openai-legacy", "openai-embeddings", 
        "anthropic-batch", "anthropic-legacy", "gemini", "gemini-count", "gemini-embed"]
 
 
-def _plant(value, counter, path=""):
-    """Write a unique canary into every string not under a structural key."""
+def _plant(value, counter, path="", data=False):
+    """Write a unique canary into every string, except the string value of a structural
+    key in a protocol object. Inside ``Data`` no key is structural, at any depth; nor
+    are the keys of a ``Map`` itself."""
     if isinstance(value, str):
         counter[0] += 1
         return f"{value} zq{counter[0]}zq", {path: f"zq{counter[0]}zq"}
@@ -205,17 +240,19 @@ def _plant(value, counter, path=""):
     if isinstance(value, list):
         out = []
         for i, v in enumerate(value):
-            v, p = _plant(v, counter, f"{path}[{i}]")
+            v, p = _plant(v, counter, f"{path}[{i}]", data)
             out.append(v)
             planted.update(p)
         return out, planted
     if isinstance(value, dict):
+        data = data or isinstance(value, Data)
+        free = data or isinstance(value, Map)
         out = {}
         for k, v in value.items():
-            if k in STRUCTURAL_KEYS:
+            if k in STRUCTURAL_KEYS and isinstance(v, str) and not free:
                 out[k] = v
                 continue
-            v, p = _plant(v, counter, f"{path}.{k}")
+            v, p = _plant(v, counter, f"{path}.{k}", data)
             out[k] = v
             planted.update(p)
         return out, planted
@@ -248,6 +285,66 @@ def test_structural_keys_are_left_alone():
     assert [c for c in ("zq1zq", "zq2zq", "zq4zq", "zq5zq") if c in out] == [
         "zq1zq", "zq2zq", "zq4zq", "zq5zq"]
     assert "zq3zq" not in out
+
+
+def _arguments() -> dict:
+    """Tool arguments that use every structural key name, each with its own canary."""
+    return {key: f"Jean zq{i}zq" for i, key in enumerate(sorted(STRUCTURAL_KEYS))}
+
+
+@pytest.mark.parametrize("provider,body", [
+    ("anthropic", {"messages": [{"role": "assistant", "content": [
+        {"type": "tool_use", "id": "toolu_1", "name": "create_contact",
+         "input": _arguments()}]}]}),
+    ("anthropic", {"messages": [{"role": "assistant", "content": [
+        {"type": "mcp_tool_use", "id": "mcptoolu_1", "name": "create_contact",
+         "server_name": "crm", "input": {"contact": _arguments()}}]}]}),
+    ("gemini", {"contents": [{"role": "model", "parts": [
+        {"functionCall": {"name": "create_contact", "args": _arguments()}}]}]}),
+    ("gemini", {"contents": [{"role": "user", "parts": [
+        {"functionResponse": {"name": "create_contact",
+                              "response": {"rows": [_arguments()]}}}]}]}),
+    ("openai", {"messages": [{"role": "assistant", "tool_calls": [
+        {"id": "call_1", "type": "function", "function": {
+            "name": "create_contact", "arguments": json.dumps(_arguments())}}]}]}),
+    ("openai", {"input": [{"type": "function_call", "call_id": "call_1",
+                           "name": "create_contact",
+                           "arguments": json.dumps({"contact": _arguments()})}]}),
+], ids=["anthropic-tool-use", "anthropic-mcp-tool-use", "gemini-function-call",
+        "gemini-function-response", "openai-chat-arguments", "openai-responses-arguments"])
+def test_tool_arguments_are_data_whatever_their_key(provider, body):
+    """`create_contact(name="Jean Dupont")`: the tool author's `name` is not the API's."""
+    out = json.dumps(scrub_payload(body, get_adapter(provider), _scan))
+    assert not _CANARY.findall(out)
+    assert out.count("create_contact") == 1  # the tool's own name is structure
+
+
+@pytest.mark.parametrize("holder", ["metadata", "variables", "env", "headers"])
+def test_a_string_under_any_key_of_a_developer_map_is_scrubbed(holder):
+    body = {holder: {"name": "Jean zq1zq", "id": "zq2zq",
+                     "part": {"type": "input_text", "text": "zq3zq"}}}
+    out = scrub_payload(body, get_adapter("openai"), _scan)
+    assert not _CANARY.findall(json.dumps(out))
+    assert out[holder]["part"]["type"] == "input_text"  # an object in the map is protocol
+
+
+def test_a_schema_property_named_like_a_structural_key_is_still_swept():
+    body = {"tools": [{"name": "create_contact", "input_schema": {
+        "type": "object", "properties": {
+            "name": {"type": "string", "description": "Full name, e.g. zq1zq"},
+            "id": {"type": "string", "enum": ["zq2zq"],
+                   "default": {"name": "zq3zq"}, "examples": [{"id": "zq4zq"}]}}}}]}
+    out = scrub_payload(body, get_adapter("anthropic"), _scan)
+    assert not _CANARY.findall(json.dumps(out))
+    assert out["tools"][0]["name"] == "create_contact"
+    assert out["tools"][0]["input_schema"]["properties"]["name"]["type"] == "string"
+
+
+def test_cache_control_is_kept_whole():
+    block = {"type": "text", "text": "hi", "cache_control": {"type": "ephemeral", "ttl": "1h"}}
+    out = scrub_payload({"system": [block]}, get_adapter("anthropic"), str.upper)
+    assert out["system"][0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+    assert out["system"][0]["text"] == "HI"
 
 
 def test_signed_thinking_blocks_are_never_modified():
@@ -336,6 +433,27 @@ def test_urls_definitions_and_commands_are_scrubbed_as_code():
     assert sorted(rec.code_texts) == ["Executes a bash command", "The command",
                                       "https://example.com/a.png", "npm test"]
     assert sorted(rec.prose) == ["Call Sarah Johnson", "You are a helpful assistant."]
+
+
+_SHELL_ARGS = {"command": "ls -la", "path": "/srv/app", "note": "Call Sarah Johnson"}
+
+
+@pytest.mark.parametrize("provider,body", [
+    ("anthropic", {"messages": [{"role": "assistant", "content": [
+        {"type": "tool_use", "id": "t1", "name": "Bash", "input": _SHELL_ARGS}]}]}),
+    ("gemini", {"contents": [{"role": "model", "parts": [
+        {"functionCall": {"name": "shell", "args": _SHELL_ARGS}}]}]}),
+    ("openai", {"messages": [{"role": "assistant", "tool_calls": [
+        {"id": "c1", "type": "function", "function": {
+            "name": "shell", "arguments": json.dumps(_SHELL_ARGS)}}]}]}),
+    ("openai", {"input": [{"type": "function_call", "call_id": "c1", "name": "shell",
+                           "arguments": json.dumps(_SHELL_ARGS)}]}),
+], ids=["anthropic", "gemini", "openai-chat", "openai-responses"])
+def test_commands_and_paths_in_tool_arguments_are_code_in_every_format(provider, body):
+    rec = _Recorder()
+    scrub_payload(body, get_adapter(provider), rec)
+    assert sorted(rec.code_texts) == ["/srv/app", "ls -la"]
+    assert rec.prose == ["Call Sarah Johnson"]
 
 
 def test_engine_keeps_urls_and_tool_text_but_still_catches_pii_there():
