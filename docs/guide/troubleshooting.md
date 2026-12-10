@@ -73,8 +73,13 @@ The plugin cannot find the `pii-airlock` command, and blocks everything by desig
 ### It flags things that are not personal
 
 Teach it: `pii-airlock allow "the word"`. See [Tell it what is sensitive](/customize/allow-and-deny).
-You can also raise the confidence threshold for a type, for example `score_thresholds: {PERSON: 0.7}`
-(see [Settings](/reference/settings#detection)).
+Paths, identifiers and versions are already left alone
+(see [Developer content](/reference/detected-types#developer-content)); check that `code_aware` is not set
+to `false`.
+
+With the default `spacy` backend, a confidence threshold does not help: every name the model finds scores
+the same (0.85). `score_thresholds: {PERSON: 0.9}` turns names off entirely. With `ner_backend: gliner`,
+scores vary and a threshold such as `{PERSON: 0.7}` works (see [Settings](/reference/settings#detection)).
 
 ### Hooks are slow
 

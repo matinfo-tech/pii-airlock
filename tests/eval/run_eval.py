@@ -29,7 +29,9 @@ Developer content (dev_content.jsonl: prompts with paths, command output, stack 
 logs, identifiers, manifests, configuration, Markdown, diffs) is scored on what the engine
 would replace, with no hook filter: most of it reaches the engine as plain text (a prompt,
 a tool result, a system prompt). Each case may list `keep`, technical tokens that must
-stay readable.
+stay readable. dev_content_holdout.jsonl is scored the same way and gated on its own:
+it was written without sight of the rules, so it says how they do on content nobody
+tuned them for. Fix what it shows in general terms, never by listing its words.
   clean      texts without PII that raise no detection
   extra      detections that hit no labeled value, per 1,000 words
   hidden     labeled values fully covered by detections of any type
@@ -57,6 +59,8 @@ CORPUS = HERE / "corpus.jsonl"
 CODE_CORPORA = (HERE / "shell_commands.jsonl", HERE / "code_snippets.jsonl")
 OBFUSCATED_CORPUS = HERE / "obfuscated.jsonl"
 DEV_CORPUS = HERE / "dev_content.jsonl"
+#: Developer content written without sight of the detection rules: never tune on it.
+HOLDOUT_CORPUS = HERE / "dev_content_holdout.jsonl"
 THRESHOLDS = HERE / "thresholds.json"
 THRESHOLDS_BY_BACKEND = {"gliner": HERE / "thresholds-gliner.json"}
 SMALL_MODELS = {
@@ -391,16 +395,16 @@ def format_dev_report(report: DevReport, verbose: bool = False) -> str:
     return "\n".join(rows)
 
 
-def check_dev_gate(report: DevReport, thresholds: dict) -> list[str]:
+def check_dev_gate(report: DevReport, thresholds: dict, key: str = "DEV") -> list[str]:
     """Floors for clean, leak_free and intact; a ceiling for `max_extra_per_1k`."""
-    floors = dict(thresholds.get("DEV", {}))
+    floors = dict(thresholds.get(key, {}))
     ceiling = floors.pop("max_extra_per_1k", None)
     values = {"clean": report.clean_rate, "leak_free": report.leak_free,
               "intact": report.intact_rate}
-    failures = [f"DEV {metric} {values[metric]:.2f} < {floor:.2f}"
+    failures = [f"{key} {metric} {values[metric]:.2f} < {floor:.2f}"
                 for metric, floor in floors.items() if values[metric] + 1e-9 < floor]
     if ceiling is not None and report.extra_per_1k > ceiling + 1e-9:
-        failures.append(f"DEV extra per 1,000 words {report.extra_per_1k:.1f} > {ceiling:.1f}")
+        failures.append(f"{key} extra per 1,000 words {report.extra_per_1k:.1f} > {ceiling:.1f}")
     return failures
 
 
@@ -449,7 +453,7 @@ def check_gate(report: Report, thresholds: dict) -> list[str]:
     """Return failure messages for every metric below its threshold."""
     failures = []
     for entity, floors in thresholds.items():
-        if entity in ("CODE", "OBFUSCATED", "DEV"):
+        if entity in ("CODE", "OBFUSCATED", "DEV", "DEV_HOLDOUT"):
             continue  # see check_code_gate, check_obfuscated_gate, check_dev_gate
         st = report.total if entity == "ALL" else report.per_entity.get(entity, Stats())
         for metric, floor in floors.items():
@@ -501,6 +505,9 @@ def main(argv: list[str] | None = None) -> int:
     print(format_obfuscated_report(disguised, args.verbose))
     dev = timed("developer", evaluate_dev, load_corpus(DEV_CORPUS), models, args.backend)
     print(format_dev_report(dev, args.verbose))
+    holdout = timed("held-out", evaluate_dev, load_corpus(HOLDOUT_CORPUS), models,
+                    args.backend)
+    print("held-out " + format_dev_report(holdout, args.verbose))
     if args.timing:
         print("\ntiming: " + ", ".join(f"{label} {sec:.1f}s" for label, sec in timings))
     if args.gate:
@@ -508,7 +515,8 @@ def main(argv: list[str] | None = None) -> int:
         thresholds = json.loads(path.read_text("utf-8"))
         failures = (check_gate(report, thresholds) + check_code_gate(code, thresholds)
                     + check_obfuscated_gate(disguised, thresholds)
-                    + check_dev_gate(dev, thresholds))
+                    + check_dev_gate(dev, thresholds)
+                    + check_dev_gate(holdout, thresholds, "DEV_HOLDOUT"))
         if failures:
             print("\nGATE FAILED:\n  " + "\n  ".join(failures), file=sys.stderr)
             return 1

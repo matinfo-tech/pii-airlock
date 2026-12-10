@@ -56,6 +56,13 @@ score_thresholds: {}
 # formats, API keys / passwords as SECRET). Checksum-validated, every language.
 builtin_recognizers: true
 
+# Developer content: paths, URLs, identifiers, versions, hashes and flags are never a
+# name. With this on, a name, place or organization the language model finds inside
+# one is dropped, and what is left of a finding must still look like a name ("Run",
+# "Traceback", "npm" do not). E-mails, phones, IBANs, ids, secrets, your deny_list and
+# custom_patterns are never affected. false = report every model finding.
+code_aware: true
+
 # Which model finds names, organizations and places:
 #   spacy  -> one spaCy model per language (`models:` above)
 #   gliner -> one multilingual GLiNER model for every language; needs

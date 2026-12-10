@@ -10,46 +10,24 @@ are never dropped. Used by the tool hook and the gateway.
 
 from __future__ import annotations
 
-import re
-
+from . import structure
 from .engine import Detection
 
 # Entity types that only the language model finds. Pattern detections (e-mail, IBAN,
 # phone, secrets, national ids...) are precise on command lines too and are never dropped.
 _NER_TYPES = frozenset({"PERSON", "LOCATION", "ORGANIZATION", "NRP"})
-_NAME_WORD = re.compile(r"[^\W\d_]+(?:['’-][^\W\d_]+)*\.?")
+_NAME_WORD = structure.NAME_WORD
 _QUOTES = "\"'`"
 _SPAN_EDGES = " \t\n\"'`()[]{}<>,;:="
 _NAME_PARTICLES = frozenset({"de", "du", "des", "la", "le", "van", "von", "der", "den",
                              "di", "da", "del", "della", "of", "and", "et", "&",
                              "the", "a", "an"})
 # Capitalised words that fill command descriptions, commit messages and code.
-_TECH_WORDS = frozenset("""
-    api aws azure bash build bun cargo ci cli css docker dockerfile eslint git github gitlab
-    go gradle homebrew html http https java javascript jest json kubernetes linux macos make
-    makefile markdown maven mysql nginx node npm pnpm postgres prettier pytest python react
-    readme redis ruby ruff rust shell sql svelte terraform typescript ubuntu vite vue
-    webpack windows yaml yarn zsh
-    none null nil true false self this super props state string number boolean object array
-    error exception class function return import export default const let var async await
-    def lambda type interface enum struct impl fn void int float bool dict list tuple str
-    bytes any path config settings button input form app main index utils service model
-    view component test tests todo fixme
-""".split())
-# A word joined to a capitalised one inside a name ("McDonald", "LeBlanc", "DiCaprio").
-_NAME_PREFIXES = ("Mc", "Mac", "De", "Di", "Da", "Du", "La", "Le", "Van", "Von", "O'", "D'")
+_TECH_WORDS = structure.TECH_WORDS
 # What may precede the first word of a line or sentence: indentation, comment and list
 # markers, quotes, a full stop.
-_OPENERS = " \t#*-+>/|:;.!?\"'`"
-
-
-def _identifier(word: str) -> bool:
-    """CamelCase like `UserService` or `setCount`, which a name is not ("McDonald" is)."""
-    for prefix in _NAME_PREFIXES:
-        if word.startswith(prefix) and len(word) > len(prefix):
-            word = word[len(prefix):]
-            break
-    return any(a.islower() and b.isupper() for a, b in zip(word, word[1:], strict=False))
+_OPENERS = structure.LINE_OPENERS
+_identifier = structure.is_identifier
 
 
 def _opens_a_sentence(text: str, start: int) -> bool:

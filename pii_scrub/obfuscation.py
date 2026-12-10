@@ -102,6 +102,17 @@ def _unescape(m: re.Match) -> str:
     return html.unescape(s)
 
 
+# A card or an account number with dots between its digit groups (4111.1111.1111.1111,
+# FR76.3000.6000...): read as spaces. 13 digits at least, so neither an IP address (12
+# at most) nor a version number is touched.
+_DOTTED = re.compile(r"(?<![\w.])(?:[A-Z]{2}\d{2}|\d{2,4})(?:\.[A-Z0-9]{2,4}){3,}(?![\w.])")
+
+
+def _undot(m: re.Match) -> str:
+    number = m.group(0)
+    return number.replace(".", " ") if sum(c.isdigit() for c in number) >= 13 else number
+
+
 def _clean(text: str) -> _View:
     """Drop invisible characters, fold look-alikes and decode escapes."""
     view = _View(text)
@@ -111,6 +122,7 @@ def _clean(text: str) -> _View:
         folded = unicodedata.normalize("NFKC", c).translate(_CONFUSABLES)
         view.add(folded, i, i + 1)
     view = view.rewrite(_ESCAPE, _unescape)
+    view = view.rewrite(_DOTTED, _undot)
     return view.rewrite(_SPACED, lambda m: m.group(0).replace(" ", ""))
 
 

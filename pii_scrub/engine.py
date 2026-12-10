@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from functools import cached_property, lru_cache
 from typing import TypeVar
 
-from . import langguess
+from . import langguess, structure
 from . import models as model_store
 from .config import Config, load_config
 from .mapping import Mapping
@@ -74,7 +74,8 @@ class ScrubEngine:
         # Model findings per (language, entities, text digest), most recent last.
         # Chat clients resend the whole conversation every turn: without this,
         # each request re-runs spaCy over the entire history.
-        self._cache: OrderedDict[tuple, tuple[Finding, ...]] = OrderedDict()
+        # Each finding may carry a 5th item, the model's part of speech (see _tag).
+        self._cache: OrderedDict[tuple, tuple[tuple, ...]] = OrderedDict()
 
     # --- lazy, expensive Presidio objects --------------------------------
 
@@ -193,14 +194,20 @@ class ScrubEngine:
             findings.extend(detect_fallback(text))
         else:
             langs = tuple(self._langs(language))
+            spans: list[tuple[int, int, bool]] | None = None
             for lang in langs:
-                for entity, start, end, score in self._model_findings(text, lang):
+                for entity, start, end, score, *tag in self._model_findings(text, lang):
                     if entity not in _NER_TYPES:
                         findings.append((entity, start, end, score))
                         continue
                     # A model reading another language's text: keep only what reads as a name.
-                    findings.extend((entity, s, e, score)
-                                    for s, e in langguess.keep(text, start, end, lang, langs))
+                    kept = langguess.keep(text, start, end, lang, langs)
+                    if self.config.code_aware and entity in structure.NER_TYPES:
+                        if spans is None:
+                            spans = structure.technical_spans(text)
+                        kept = [part for s, e in kept for part in structure.refine(
+                            text, entity, s, e, spans, tag[0] if tag else "")]
+                    findings.extend((entity, s, e, score) for s, e in kept)
         if self.config.builtin_recognizers:
             findings.extend(detect_builtin(text))
         if deobfuscate:  # PII disguised with look-alikes, escapes, "[at]", base64...
@@ -219,7 +226,8 @@ class ScrubEngine:
         ids = [(s, e) for (t, s, e) in best if t in _LONG_IDS]
         return [Detection(t, s, e, score) for (t, s, e), score in best.items()
                 if not (t == "PHONE_NUMBER" and any(a <= s and e <= b for a, b in ids))
-                and not (t == "IP_ADDRESS" and _not_a_host(text, s, e))]
+                and not (t == "IP_ADDRESS" and _not_a_host(text, s, e))
+                and not (t == "EMAIL_ADDRESS" and _SSH_REMOTE.match(text, s))]
 
     def _langs(self, language: str | None) -> list[str]:
         if self.config.ner_backend == "gliner":
@@ -231,26 +239,34 @@ class ScrubEngine:
         digest = hashlib.blake2b(text.encode("utf-8", "surrogatepass"), digest_size=16)
         return (lang, tuple(self.config.entities), digest.digest())
 
-    def _cache_put(self, key: tuple, results) -> tuple[Finding, ...]:
-        findings = tuple((r.entity_type, r.start, r.end, r.score) for r in results)
+    def _cache_put(self, key: tuple, results, doc=None) -> tuple[tuple, ...]:
+        findings = tuple((r.entity_type, r.start, r.end, r.score, _tag(doc, r.start, r.end))
+                         for r in results)
         if self.config.analysis_cache_size > 0:
             self._cache[key] = findings
             while len(self._cache) > self.config.analysis_cache_size:
                 self._cache.popitem(last=False)
         return findings
 
-    def _model_findings(self, text: str, lang: str) -> tuple[Finding, ...]:
-        """Presidio findings for one language, unfiltered (the policy applies later)."""
+    def _model_findings(self, text: str, lang: str) -> tuple[tuple, ...]:
+        """Presidio findings for one language, unfiltered (the policy applies later):
+        (entity, start, end, score, part of speech)."""
         key = self._cache_key(text, lang)
         # The lock also guards the first lazy build of _analyzer.
         with self._lock:
             if key in self._cache:
                 self._cache.move_to_end(key)
                 return self._cache[key]
-            results = self._analyzer.analyze(
-                text=text, language=lang, entities=self.config.entities or None
-            )
-            return self._cache_put(key, results)
+            analyzer = self._analyzer
+            entities = self.config.entities or None
+            process = getattr(getattr(analyzer, "nlp_engine", None), "process_text", None)
+            if process is None:
+                return self._cache_put(key, analyzer.analyze(
+                    text=text, language=lang, entities=entities))
+            artifacts = process(text, lang)
+            return self._cache_put(key, analyzer.analyze(
+                text=text, language=lang, entities=entities, nlp_artifacts=artifacts),
+                getattr(artifacts, "tokens", None))
 
     def prime(self, texts: Iterable[str], language: str | None = None) -> None:
         """Analyze `texts` as one spaCy batch per language and cache the findings.
@@ -288,7 +304,7 @@ class ScrubEngine:
                 for (text, key), (_, artifacts) in zip(todo, batch, strict=True):
                     self._cache_put(key, analyzer.analyze(
                         text=text, language=lang, entities=entities, nlp_artifacts=artifacts
-                    ))
+                    ), getattr(artifacts, "tokens", None))
 
     def _keep(self, entity_type: str, score: float) -> bool:
         """Drop allowed entities (see Config.action_for), apply thresholds."""
@@ -473,7 +489,12 @@ def _propagation_regex(terms: tuple[tuple[str, bool], ...]) -> re.Pattern:
     return re.compile(r"(?<!\w)(?:" + "|".join(parts) + r")(?!\w)")
 
 
-_VERSION_BEFORE = re.compile(r"(?:\bv|\bver\.?|\bversion|\brelease|\bbuild)\s*$", re.I)
+_VERSION_BEFORE = re.compile(
+    r"(?:\bv|\bver\.?|\bversion|\brelease|\bbuild)\s*$|[A-Za-z]/$", re.I)  # Chrome/1.2.3.4
+
+
+# git@github.com:acme/app.git: a Git remote over SSH, not anyone's address.
+_SSH_REMOTE = re.compile(r"git@[\w.-]+:[\w~]")
 
 
 def _not_a_host(text: str, start: int, end: int) -> bool:
@@ -605,6 +626,23 @@ def collect_texts(run: Callable[[Callable[[str], str]], object]) -> list[str]:
 
     run(grab)
     return texts
+
+
+def _tag(doc, start: int, end: int) -> str:
+    """The model's part of speech for text[start:end]: "PROPN" when a word of it is a
+    proper noun, "OTHER" when none is, "" when the pipeline has no tagger (GLiNER's
+    tokenizer, test doubles)."""
+    char_span = getattr(doc, "char_span", None)
+    if char_span is None:
+        return ""
+    try:
+        span = char_span(start, end, alignment_mode="expand")
+    except (TypeError, ValueError, IndexError):
+        return ""
+    tags = [t.pos_ for t in span or () if t.pos_]
+    if not tags:
+        return ""
+    return "PROPN" if "PROPN" in tags else "OTHER"
 
 
 def _build_registry(languages: list[str], nlp_engine):

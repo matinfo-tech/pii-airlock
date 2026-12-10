@@ -19,6 +19,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Far fewer false alarms on developer content. Names, places and organizations that the language
+  model finds inside a path, a link, an identifier, a version, a hash, a flag or a package spec
+  are dropped (`bin` in `/usr/local/bin/tool`, `/user`, `Traceback`, `useState`), and what is left
+  of a finding must still look like a name: not a tool name (`npm`, `Docker`), not a lone
+  upper-case word (`CI`, `TODO`), not a command verb opening a line (`Run`, `Compiling`) unless
+  the model reads it as a proper noun. This covers every text: prompts, files, command output,
+  gateway requests, not only shell commands. On a new corpus of 160 developer texts, clean texts
+  went from 49 of 125 to 120 of 125 and false alarms from 61 to 2 per 1,000 words, with the same
+  names found. New setting `code_aware` (default `true`); a project that is not trusted may only
+  turn it off. A name written only inside a file name (`Jean_Dupont_CV.pdf`) is no longer found
+  on its own.
+- A Git remote over SSH (`git@github.com:acme/app.git`) is no longer an e-mail address, and a
+  browser version (`Chrome/131.0.0.0`) is no longer an IP address.
+- Card and account numbers with dots between the digit groups (`4111.1111.1111.1111`) are now
+  found.
 - `pii-airlock doctor`, `init`, `status` and `download-models` are easier to read: the verdict
   comes first, then one coloured line per item (`✓` ok, `✗` problem, `!` needs review,
   `·` information, dimmed when not found). `doctor` starts with the version and how it was

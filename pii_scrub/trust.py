@@ -75,6 +75,7 @@ _TIGHTER = {
     "hook_decision": {"deny"},
     "prompt_decision": {"block"},
     "hook_on_error": {"closed"},
+    "code_aware": {"false"},
 }
 
 

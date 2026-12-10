@@ -11,6 +11,7 @@ from pii_scrub.engine import Detection
 from tests.eval.run_eval import (
     CODE_CORPORA,
     DEV_CORPUS,
+    HOLDOUT_CORPUS,
     OBFUSCATED_CORPUS,
     SMALL_MODELS,
     THRESHOLDS,
@@ -33,8 +34,9 @@ from tests.eval.run_eval import (
 )
 
 
-@pytest.mark.parametrize("path", [None, *CODE_CORPORA, OBFUSCATED_CORPUS, DEV_CORPUS],
-                         ids=["corpus", "shell", "code", "obfuscated", "developer"])
+@pytest.mark.parametrize("path", [None, *CODE_CORPORA, OBFUSCATED_CORPUS, DEV_CORPUS,
+                                  HOLDOUT_CORPUS],
+                         ids=["corpus", "shell", "code", "obfuscated", "developer", "held-out"])
 def test_corpus_labels_are_present_in_text(path):
     for case in load_corpus(*([path] if path else [])):
         found = {(e, case["text"][s:t]) for e, s, t in gold_spans(case)}
@@ -42,8 +44,9 @@ def test_corpus_labels_are_present_in_text(path):
             assert (entity, value) in found, f"{case['id']}: {value!r} not in text"
 
 
-def test_developer_corpus_is_well_formed():
-    cases = load_corpus(DEV_CORPUS)
+@pytest.mark.parametrize("path", [DEV_CORPUS, HOLDOUT_CORPUS], ids=["developer", "held-out"])
+def test_developer_corpus_is_well_formed(path):
+    cases = load_corpus(path)
     assert len({case["id"] for case in cases}) == len(cases)
     for case in cases:
         text, values = case["text"], [value for _, value in case["pii"]]
@@ -97,6 +100,8 @@ def test_dev_gate_has_floors_and_a_ceiling_for_extra_detections():
     case = {"id": "x", "kind": "prompt", "text": "one two three four", "pii": [], "keep": ["two"]}
     report = score_dev([case], _fake_detect(("PERSON", "two")))
     assert check_dev_gate(report, {}) == []
+    assert check_dev_gate(report, {"DEV_HOLDOUT": {"clean": 0.5}}, "DEV_HOLDOUT") == [
+        "DEV_HOLDOUT clean 0.00 < 0.50"]
     failures = check_dev_gate(report, {"DEV": {"clean": 0.5, "intact": 1.0, "leak_free": 1.0,
                                                "max_extra_per_1k": 100}})
     assert failures == ["DEV clean 0.00 < 0.50", "DEV intact 0.00 < 1.00",

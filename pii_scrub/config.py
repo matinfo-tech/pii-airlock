@@ -62,6 +62,9 @@ class Config:
     exclude_entities: list[str] = field(default_factory=lambda: list(DEFAULT_EXCLUDED_ENTITIES))
     score_thresholds: dict[str, float] = field(default_factory=dict)
     builtin_recognizers: bool = True
+    # Model findings inside paths, URLs, identifiers, versions and hashes are dropped,
+    # and what is left must be shaped like a name (see structure.py).
+    code_aware: bool = True
     analysis_cache_size: int = 2048
     ner_backend: str = "spacy"
     gliner_model: str = "urchade/gliner_multi_pii-v1"
