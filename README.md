@@ -10,7 +10,7 @@ A local privacy layer for AI tools: swaps personal data for placeholders before 
 
 [![CI](https://github.com/matinfo-tech/pii-airlock/actions/workflows/ci.yml/badge.svg)](https://github.com/matinfo-tech/pii-airlock/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/pii-airlock.svg)](https://pypi.org/project/pii-airlock/)
-![Python](https://img.shields.io/badge/python-3.10%E2%80%933.14-blue.svg)
+![Python](https://img.shields.io/badge/python-3.11%E2%80%933.14-blue.svg)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 
 Works with **Claude Code · GitHub Copilot · Codex · Cursor · Aider · Gemini · any OpenAI-compatible client**
@@ -27,7 +27,7 @@ Everything you paste into an AI tool is sent to a third party. `pii-airlock` sit
 John Smith (john@acme.com) → <PERSON_482913> (<EMAIL_ADDRESS_093117>)
 ```
 
-Detection runs 100% on your machine (macOS, Linux, Windows · Python ≥ 3.10), built on [Microsoft Presidio](https://microsoft.github.io/presidio/).
+Detection runs 100% on your machine (macOS, Linux, Windows · Python 3.11 to 3.14), built on [Microsoft Presidio](https://microsoft.github.io/presidio/).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/matinfo-tech/pii-airlock/main/docs/public/demo.gif"
@@ -42,6 +42,9 @@ pipx install pii-airlock           # or: brew install matinfo-tech/tap/pii-airlo
 cd my-project
 pii-airlock init                    # guard this project
 ```
+
+Needs Python 3.11 to 3.14. Where the newest Python is 3.15 (Homebrew, python.org), install with
+`pipx install --python python3.14 pii-airlock`: see [Install](https://pii-airlock.matinfo.tech/guide/install).
 
 That's it. `init` creates `.pii-airlock/` in the project, installs the hooks for Claude Code and GitHub Copilot (once, for your user), and downloads the detection models. From now on, in this project only, prompts and tool calls that contain personal data are stopped before they leave your machine.
 

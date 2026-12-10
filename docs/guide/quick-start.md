@@ -4,7 +4,7 @@ About five minutes. Three steps that everyone does, then one step that depends o
 
 ::: info Before you begin
 You need a **terminal**: Terminal on macOS, a shell on Linux, or PowerShell on Windows.
-You also need **Python 3.10 or newer** and **pipx**. Not sure? Run the check below.
+You also need **Python 3.11 to 3.14** and **pipx**. Not sure? Run the check below.
 :::
 
 ## 1. Check your tools
@@ -14,15 +14,26 @@ python3 --version     # Windows: python --version
 pipx --version
 ```
 
-- Python shows `3.10` or higher: good.
+- Python shows `3.11` to `3.14`: good.
+- Python shows `3.15`: also fine, as long as 3.14 is installed next to it. Use the macOS or Windows command below, it
+  asks for 3.14 (spaCy cannot load its models on 3.15 yet).
 - `pipx: command not found`: see [Install pipx](/guide/install#install-pipx).
 - Python missing or too old: install it from [python.org](https://www.python.org/downloads/).
 
 ## 2. Install
 
-```bash
+::: code-group
+```bash [macOS]
+brew install python@3.14
+pipx install --python python3.14 pii-airlock
+```
+```bash [Linux]
 pipx install pii-airlock
 ```
+```powershell [Windows]
+pipx install --python 3.14 pii-airlock
+```
+:::
 
 pipx puts pii-airlock in its own private space, so it never interferes with your other Python projects.
 Prefer Homebrew or pip? See [Install](/guide/install) and [Install, advanced](/reference/install-advanced).

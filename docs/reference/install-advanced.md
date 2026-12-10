@@ -78,8 +78,13 @@ pipx install git+https://github.com/matinfo-tech/pii-airlock
 
 ## Supported platforms
 
-Tested in CI on **Linux, macOS and Windows**: Python 3.10 to 3.14 on Linux, 3.12 and 3.13 on macOS and Windows.
-Python 3.10 to 3.14 is required: spaCy does not run on 3.15 yet (`pipx install --python python3.14 pii-airlock`).
+Tested in CI on **Linux, macOS and Windows**: Python 3.11 to 3.14 on Linux, 3.14 on macOS, 3.11 and 3.14 on Windows.
+Python 3.11 to 3.14 is required:
+
+- **3.10** reached its end of life in October 2026 and gets no security fixes; 0.9.2 is the last release that runs on
+  it. Ubuntu 22.04 ships 3.10: install with a newer Python that uv downloads for you,
+  `uv tool install --python 3.13 pii-airlock`.
+- **3.15**: spaCy cannot load a model there yet (`pipx install --python python3.14 pii-airlock`).
 
 ## Where the models are
 

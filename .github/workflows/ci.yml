@@ -45,19 +45,19 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.14"
       - run: pip install "ruff>=0.5"
       - run: ruff check .
 
   test:
-    # PR: the oldest supported Python on Linux (the eval job runs 3.12).
+    # PR: the oldest supported Python on Linux (the eval jobs run the newest, 3.14).
     if: github.event_name == 'pull_request'
     name: test (${{ matrix.os }}, ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         os: [ubuntu-latest]
-        python-version: ["3.10"]
+        python-version: ["3.11"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,10 +75,11 @@ jobs:
         run: pytest -q
 
   test-matrix:
-    # main and manual runs: full Python range on Linux, two versions on Windows, one on
-    # macOS. macOS runs on the Intel pool: the arm64 pool (macos-latest) is often short of
-    # capacity, and a job not picked up within about 15 minutes is cancelled, which turns
-    # main red with nothing tested.
+    # main and manual runs: every supported Python on Linux; on Windows the oldest and the
+    # newest; on macOS the newest, which is what Homebrew users run (3.15, Homebrew's
+    # default, is not supported: spaCy cannot load a model there). macOS runs on the Intel
+    # pool: the arm64 pool (macos-latest) is often short of capacity, and a job not picked
+    # up within about 15 minutes is cancelled, which turns main red with nothing tested.
     if: github.event_name != 'pull_request'
     name: test (${{ matrix.os }}, ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
@@ -86,14 +87,14 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
         include:
           - os: macos-15-intel
-            python-version: "3.13"
+            python-version: "3.14"
           - os: windows-latest
-            python-version: "3.12"
+            python-version: "3.11"
           - os: windows-latest
-            python-version: "3.13"
+            python-version: "3.14"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -124,7 +125,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.14"
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Install (with dev extras and models)
@@ -153,7 +154,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.14"
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Install (with dev extras and models)
