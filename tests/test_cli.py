@@ -12,7 +12,8 @@ import pii_scrub.cli as cli
 
 def _fake_config(models: dict[str, str], languages: list[str] | None = None) -> SimpleNamespace:
     return SimpleNamespace(models=models, languages=languages or list(models.keys()),
-                           hook_daemon="off", ner_backend="spacy")
+                           hook_daemon="off", ner_backend="spacy",
+                           hook_fallback="inprocess")
 
 
 def _capture_echo(monkeypatch) -> list[tuple[str, bool]]:
@@ -106,7 +107,7 @@ def test_init_reports_ready(monkeypatch, tmp_path):
 def test_doctor_exits_nonzero_when_missing_requirements(monkeypatch):
     out = _capture_echo(monkeypatch)
     monkeypatch.setattr(
-        cli, "_build_config", lambda lang, threshold: _fake_config({"en": "en_model"})
+        cli, "_config_or_error", lambda: (_fake_config({"en": "en_model"}), None)
     )
     monkeypatch.setattr(cli, "_missing_proxy_deps", lambda: [])
     monkeypatch.setattr(cli, "_model_installed", lambda model: False)
@@ -128,7 +129,7 @@ def test_doctor_flags_a_model_a_reinstall_would_drop(monkeypatch):
 
     out = _capture_echo(monkeypatch)
     monkeypatch.setattr(
-        cli, "_build_config", lambda lang, threshold: _fake_config({"en": "en_model"})
+        cli, "_config_or_error", lambda: (_fake_config({"en": "en_model"}), None)
     )
     monkeypatch.setattr(cli, "_missing_proxy_deps", lambda: [])
     monkeypatch.setattr(cli, "_model_installed", lambda model: True)
@@ -146,7 +147,7 @@ def test_doctor_flags_a_model_a_reinstall_would_drop(monkeypatch):
 def test_doctor_fails_when_gateway_deps_are_gone(monkeypatch):
     out = _capture_echo(monkeypatch)
     monkeypatch.setattr(
-        cli, "_build_config", lambda lang, threshold: _fake_config({"en": "en_model"})
+        cli, "_config_or_error", lambda: (_fake_config({"en": "en_model"}), None)
     )
     monkeypatch.setattr(cli, "_missing_proxy_deps", lambda: ["uvicorn"])
     monkeypatch.setattr(cli, "_model_installed", lambda model: True)
@@ -164,7 +165,7 @@ def test_doctor_fails_when_a_model_imports_but_does_not_load(monkeypatch):
 
     out = _capture_echo(monkeypatch)
     monkeypatch.setattr(
-        cli, "_build_config", lambda lang, threshold: _fake_config({"en": "en_model"})
+        cli, "_config_or_error", lambda: (_fake_config({"en": "en_model"}), None)
     )
     monkeypatch.setattr(cli, "_missing_proxy_deps", lambda: [])
     monkeypatch.setattr(cli, "_model_installed", lambda model: True)
@@ -304,7 +305,7 @@ def test_doctor_names_a_stand_in_model(monkeypatch):
 
     out = _capture_echo(monkeypatch)
     monkeypatch.setattr(
-        cli, "_build_config", lambda lang, threshold: _fake_config({"en": "en_core_web_md"})
+        cli, "_config_or_error", lambda: (_fake_config({"en": "en_core_web_md"}), None)
     )
     monkeypatch.setattr(cli, "_missing_proxy_deps", lambda: [])
     monkeypatch.setattr(cli, "_model_installed", lambda model: True)

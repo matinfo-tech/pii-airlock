@@ -14,7 +14,7 @@ from pathlib import Path
 import typer
 
 from . import __version__, mapping_crypto
-from .config import load_config
+from .config import Config, load_config
 from .formats import MissingExtra, get_handler_class
 from .mapping import Mapping
 from .token_key import new_mapping
@@ -47,13 +47,27 @@ def _main(
     pass
 
 
-def _build_config(lang: str | None, threshold: float | None) -> object:
+def _build_config(lang: str | None, threshold: float | None) -> Config:
+    """The settings, or a one-line error and exit 1 when a settings file is wrong."""
     overrides: dict = {}
     if lang:
         overrides["languages"] = [s.strip() for s in lang.split(",") if s.strip()]
     if threshold is not None:
         overrides["score_threshold"] = threshold
-    return load_config(overrides)
+    try:
+        return load_config(overrides)
+    except ValueError as exc:  # PolicyError: invalid YAML, unknown key, wrong value
+        typer.echo(f"pii-airlock: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+
+def _config_or_error() -> tuple[Config, str | None]:
+    """The settings and None, or the defaults and what is wrong: `doctor` and `status`
+    report a bad settings file and go on, since the hooks send the user to them."""
+    try:
+        return load_config(), None
+    except ValueError as exc:
+        return Config(), str(exc)
 
 
 def _policy_tokenizer(config, mapping):
@@ -517,7 +531,9 @@ def status() -> None:
     """Is this directory guarded, by which hooks, with which policy."""
     from .project import config_path, find_project, is_paused, maps_dir
 
-    config = _build_config(None, None)
+    config, error = _config_or_error()
+    if error:
+        typer.echo(_line("fail", "Settings", f"{error} (defaults shown below)", indent=0))
     root = find_project()
     if root is not None and is_paused(root):
         typer.echo(_headline("warn", f"Paused in {root}  (`pii-airlock on` resumes)"))
@@ -564,7 +580,7 @@ def doctor() -> None:
     """Health checks for a local pii-airlock installation."""
     from .config import USER_FILE
 
-    config = _build_config(None, None)
+    config, error = _config_or_error()
     missing_deps = _missing_proxy_deps()
     m = Mapping()
     mapping_ok = m.restore(m.token_for("PERSON", "A")) == "A"
@@ -573,8 +589,12 @@ def doctor() -> None:
     # worth knowing but works.
     setup: list[tuple[str, str, str]] = [
         ("ok", f"Python {sys.version.split()[0]}", f"({sys.executable})"),
-        ("ok", "Settings", str(USER_FILE)) if USER_FILE.is_file()
+        ("fail", "Settings", error) if error
+        else ("ok", "Settings", str(USER_FILE)) if USER_FILE.is_file()
         else ("info", "Settings", f"defaults (no {USER_FILE})"),
+        ("warn", "Fallback", "regex: names and places are not detected when the daemon is "
+                             "down (hook_fallback: inprocess finds them)")
+        if config.hook_fallback == "regex" else ("ok", "Fallback", config.hook_fallback),
         ("fail", "Gateway", f"missing {', '.join(missing_deps)} (reinstall pii-airlock)")
         if missing_deps else ("ok", "Gateway", "ready"),
         ("ok", "Mapping self-test", "") if mapping_ok

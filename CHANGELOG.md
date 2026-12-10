@@ -17,6 +17,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The background helper (hook daemon) now starts when a Claude Code session starts, so the first
   prompt no longer waits about 2 seconds for the models to load.
 
+### Fixed
+
+- `hook_daemon: off` did not turn the background helper off: YAML reads a bare `off` as
+  `false`, so the setting was not recognized. Choice settings now accept `off` and `on` without
+  quotes, and any letter case.
+- A mistake in a settings file was ignored without a word. A misspelled key such as `deny_lst`
+  dropped the terms it held, and they left the machine. Unknown settings, values that are not
+  one of the choices and wrong types are now reported with the file, the line and the closest
+  valid name; the hooks fail closed until it is fixed.
+- A single word where a list is expected (`languages: en`, `allow_list: Acme`, a deny label
+  with one term) was split into letters. It is now a list of that word.
+- `doctor` and `status` crashed with a traceback on a broken settings file, although the hooks
+  send the user to `doctor`. They now show the problem on one line, and other commands print a
+  one-line error. `doctor` also warns when `hook_fallback: regex` is set, since names and places
+  are then not detected while the daemon is down.
+
 ## [0.10.0] - 2026-12-10
 
 Upgrading is recommended: this release fixes cases where personal data and secrets left the
