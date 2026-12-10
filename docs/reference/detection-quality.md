@@ -1,0 +1,81 @@
+# Detection quality
+
+How often pii-airlock finds personal data, how often it flags something that is not, and how this is kept from
+getting worse. All numbers come from test sets of fake data in the repository (`tests/eval/`). You can run them yourself.
+
+## What is measured
+
+| Test set | What is in it |
+|---|---|
+| Labeled texts (142 values) | Messages and documents in English, French, German, Italian and Spanish with names, places, e-mails, phones, IBANs, national ids and secrets |
+| Developer content (160 texts) | What a coding agent sends: prompts with paths, command output, stack traces, logs, ids, manifests, configuration, Markdown, diffs. 125 hold no personal data, 35 hold a name or an e-mail next to technical text |
+| Held-out developer content (80 texts) | The same kinds of text, written separately and never used to tune the rules. It shows how the rules do on text nobody tuned them for |
+| Code-like inputs (135) | Shell commands, search patterns and code snippets |
+| Disguised values (45) | Personal data hidden with invisible characters, look-alike letters, escapes, `[at]`, base64 |
+
+For developer content, a text counts as **clean** when nothing in it would be replaced. A false alarm there stops the
+agent, or puts a placeholder where it expects a path.
+
+## Results with the default models
+
+These numbers use English and French, `en_core_web_md` and `fr_core_news_md`. "Before" is version 0.9.2.
+
+| | Before | Now |
+|---|---|---|
+| Developer texts with no false alarm | 49 of 125 | **122 of 125** |
+| False alarms per 1,000 words of developer text | 60.8 | **1.6** |
+| Technical tokens left untouched (paths, ids, versions...) | 334 of 438 | **437 of 438** |
+| Held-out developer texts with no false alarm | 4 of 60 | **39 of 60** |
+| False alarms per 1,000 words of held-out text | 85.6 | **14.4** |
+| Code-like inputs with no false alarm | 77 of 135 | **132 of 135** |
+| Disguised values found | 31 of 32 | **32 of 32** |
+| Names found (recall) | 1.00 | **1.00** |
+| Share of person findings that are real names | 0.60 | **0.65** |
+| Share of place findings that are real places | 0.34 | **0.62** |
+
+Most of the gain comes from technical tokens: a path, link, identifier, version, hash or flag is never read as a name
+any more (see [Developer content](/reference/detected-types#developer-content)).
+
+The small models (`_sm`) flag more ordinary capitalized words such as `Dec`, `Manual` or `Owner`. With the small
+models for English, French, German and Italian, 97 of the 125 developer texts are clean. This is one more reason to
+keep the default `_md` models.
+
+## What it still gets wrong
+
+- **Capitalized words that are not names.** About a third of the held-out texts still have a false alarm. Most are a
+  single capitalized word the model reads as a name: a programming language (`Haskell`, `Swift`, `Julia`, which is
+  also a first name), or an ordinary word in a language you have not installed (German `Fehler` or `Danach` with the
+  default English and French models). When it happens in your project, run
+  [`pii-airlock allow "<term>"`](/customize/allow-and-deny), or [add the language](/customize/languages).
+- **Names the model does not see.** A name in a CSV row, or in code such as `User(name="Maria Rossi")` or
+  `admin_contact="Luca Bianchi <…>"`, can be missed. Its e-mail address next to it is still found.
+- **A name only inside a file name.** `Jean_Dupont_CV.pdf` is replaced only when "Jean Dupont" also appears somewhere else
+  in the request.
+- **Names that look like titles or code.** A first name that is a whole table column title (`| Week | Jean | Marie |`)
+  is read as a title. A name written in CamelCase (`JoAnn`) inside a longer finding is read as code.
+
+See [Safety and limits](/guide/safety) for what pii-airlock cannot promise in general.
+
+## How it is kept from getting worse
+
+Every pull request runs:
+
+- **Two quality gates**: one on the small models in four languages, and one on the default models. The default-model
+  floors sit just under the numbers above, so a change that adds false alarms or loses a name fails. A change that
+  improves the numbers also raises the floors.
+- **End-to-end tests with the real models**: requests in the Anthropic, OpenAI (Chat and Responses) and Gemini
+  formats, plain and streamed, go through the gateway. No personal data may leave, technical text must leave
+  unchanged, the reply must come back exactly, and a request with no personal data must be forwarded unchanged.
+  The Claude Code hooks are tested the same way on commands, files and prompts.
+- **Property-based tests**: generated paths, commands, identifiers, versions, hashes and links (150 cases per test on
+  every run, 3,000 in a longer run before a rule change). Even when the model is made to call them names, they are
+  never replaced, and a name next to them is still found.
+
+To check your own setup, run `python -m tests.eval.run_eval -v` from a clone of the repository (see
+[Contributing](https://github.com/matinfo-tech/pii-airlock/blob/main/CONTRIBUTING.md)).
+
+## Report a false alarm or a miss
+
+Open an issue with a **made-up** example that shows the problem, never real data. Give the text, what was replaced or
+missed, and the output of `pii-airlock doctor`. Each report becomes a labeled case in the test sets, so the gates guard
+against it from then on.

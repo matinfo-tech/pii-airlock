@@ -113,6 +113,7 @@ export default defineConfig({
           { text: 'Commands', link: '/reference/commands' },
           { text: 'Settings', link: '/reference/settings' },
           { text: 'What it detects', link: '/reference/detected-types' },
+          { text: 'Detection quality', link: '/reference/detection-quality' },
           { text: 'Data handling', link: '/reference/data-handling' },
           { text: 'Install, advanced', link: '/reference/install-advanced' },
           { text: 'Glossary', link: '/reference/glossary' },

@@ -22,7 +22,8 @@ Read this page once. It explains what you can rely on and what you cannot.
 ::: warning Detection is best effort
 The detector is statistical. It will sometimes miss a name or an unusual phone format, and sometimes flag a word
 that is not personal. **It reduces exposure; it does not guarantee that nothing personal is sent.**
-For truly sensitive material, review the cleaned text yourself.
+For truly sensitive material, review the cleaned text yourself. [Detection quality](/reference/detection-quality)
+gives the measured rates.
 :::
 
 Specific gaps:

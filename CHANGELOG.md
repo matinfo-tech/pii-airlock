@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hook daemon, then shows the command that removes the program. `--purge` also deletes the
   downloaded models, the key, saved mappings and your settings. It asks first, and without a
   terminal it needs `--yes`.
+- Docs: a [Detection quality](https://pii-airlock.matinfo.tech/reference/detection-quality)
+  page with the measured false-alarm and detection rates, before and after this release, what
+  is still missed, and how the numbers are gated.
 
 ### Changed
 
