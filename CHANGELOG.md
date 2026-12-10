@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The background helper (hook daemon) now starts when a Claude Code session starts, so the first
   prompt no longer waits about 2 seconds for the models to load.
 
+### Security
+
+- The gateway forwarded the body of a GET, HEAD or DELETE request without scrubbing it, so a
+  client that sent a prompt with one of these methods sent it in clear. A body is now scrubbed,
+  or refused, whatever the method.
+
 ## [0.10.0] - 2026-12-10
 
 Upgrading is recommended: this release fixes cases where personal data and secrets left the
