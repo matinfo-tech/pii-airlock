@@ -1,11 +1,12 @@
 {
   "ALL": {
     "leak_free": 0.95,
-    "precision": 0.4,
-    "words_kept": 0.8
+    "precision": 0.6,
+    "words_kept": 0.88
   },
   "PERSON": {
-    "leak_free": 0.9
+    "leak_free": 0.9,
+    "precision": 0.65
   },
   "LOCATION": {
     "recall": 0.9
@@ -89,9 +90,9 @@
     "max_extra_per_1k": 17
   },
   "DEV_HOLDOUT": {
-    "clean": 0.4,
+    "clean": 0.45,
     "leak_free": 1.0,
     "intact": 0.9,
-    "max_extra_per_1k": 28
+    "max_extra_per_1k": 25
   }
 }

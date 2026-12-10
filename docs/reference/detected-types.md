@@ -41,22 +41,34 @@ Paths, links, identifiers, versions, hashes, flags and package names are never a
 model reads one as a person, a place or an organization (`bin` in `/usr/local/bin/tool`, `Traceback` in a
 Python error, `useState`, `Run` at the start of a command), the finding is dropped. When a finding runs into
 one (`Jean Dupont wrote /home/dev/deploy.sh`), only the words outside it are kept. What is left must still
-look like a name: `npm`, `CI` or `Compiling` do not. A single word that is all of a Markdown heading
-(`## Fixed`) or of a table column title (`| Owner | Contact |`) is a title, not a name; the table rows and a
-heading with more words (`## Call with Sarah`, `# Jean Dupont`) are still checked.
+look like a name: `npm`, `CI`, `Compiling`, or a programming language or framework (`Haskell`, `Kotlin`,
+`Laravel`) do not. Languages that are also first names (`Julia`, `Crystal`) are still flagged. A single word
+that is all of a Markdown heading (`## Fixed`) or of a table column title (`| Owner | Contact |`) is a title,
+not a name; the table rows and a heading with more words (`## Call with Sarah`, `# Jean Dupont`) are still
+checked. A person found as a column title that is not a usual one is kept: a roster names its columns after
+people (`| Week | Jean | Marie |`). A name with an inner capital (`JoAnn`, `LaToya`, `McDonald`) is not code.
 
 The capital letter that starts a line proves nothing either. A word that starts a line is not a name
 unless the model reads it as one (`Billing service for the store`), nor are two function words
 (`Is a git repository`, `Will you check`), nor a place or organization whose only capital is the line's
 first letter (`Today's date`). `Will said hi` still is. A finding never runs across a table cell edge
 or a pipe (`|`). A single word that the model read together with one of pii-airlock's own placeholders
-(`Mail <EMAIL_ADDRESS_660841>`) is not a name, so scrubbing a scrubbed text changes nothing.
+(`Mail <EMAIL_ADDRESS_660841>`), or that stands right before one, is not a name, so scrubbing a scrubbed
+text changes nothing.
+
+Text in a language you have not installed is recognized from its common words: German, Spanish, Italian,
+Portuguese and Dutch, and English or French when they are not configured. There, only what reads as a name is
+kept (`Das Wetter ist schön` is not a name, `Petra Schneider` is). In German text, a single capitalized word
+after an article or a possessive (`das Budget`, `Ihre Bestellung`) or right before the formal `Sie`
+(`Rufen Sie`) is a noun or a verb, not a name.
 
 This applies to every text: prompts, files, command output, gateway requests. E-mails, phones, IBANs, ids,
 secrets, your `deny_list` and your `custom_patterns` are never affected. To report every model finding
 again, set `code_aware: false`.
 
-A name found anywhere in a request is also replaced where it is a path segment or part of a file name:
+A name written in a file name with underscores is found on its own (`Jean_Dupont_CV.pdf`): the language
+model also reads such file names with spaces in place of the underscores. A name found anywhere in a request is
+also replaced where it is a path segment or part of a file name:
 `/home/dupont/app` and `Jean_Dupont_CV.pdf` once "Jean Dupont" appears. Only a person's full name and its
 parts are looked for there: a word found on its own (`Orion`, `Will`) is never replaced inside a path, an
 identifier or a file name, and `max-width` stays as it is after "Max Keller". To leave paths and file names

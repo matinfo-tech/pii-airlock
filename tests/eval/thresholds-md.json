@@ -1,17 +1,17 @@
 {
   "ALL": {
     "leak_free": 0.97,
-    "precision": 0.65,
-    "words_kept": 0.82
+    "precision": 0.72,
+    "words_kept": 0.88
   },
   "PERSON": {
     "recall": 0.98,
     "leak_free": 0.95,
-    "precision": 0.6
+    "precision": 0.72
   },
   "LOCATION": {
     "recall": 0.9,
-    "precision": 0.55
+    "precision": 0.68
   },
   "EMAIL_ADDRESS": {
     "recall": 1.0,
@@ -88,9 +88,9 @@
     "max_extra_per_1k": 3
   },
   "DEV_HOLDOUT": {
-    "clean": 0.6,
+    "clean": 0.65,
     "leak_free": 1.0,
     "intact": 0.97,
-    "max_extra_per_1k": 17
+    "max_extra_per_1k": 13
   }
 }

@@ -386,3 +386,26 @@ def test_allow_term_does_not_unhide_overlapping_pattern_detections():
     text = "pii-airlock@example.com"
     eng = _engine_returning([("EMAIL_ADDRESS", 0, len(text), 0.9)], allow_list=["pii-airlock"])
     assert [d.text(text) for d in eng.detect(text)] == [text]
+
+
+def test_a_name_only_inside_a_file_name_is_found(monkeypatch):
+    """The model reads "Jean_Dupont_CV.pdf" with spaces; the placeholder covers the name."""
+    from pii_scrub.config import Config
+    from pii_scrub.engine import ScrubEngine
+
+    text = "Attached: Jean_Dupont_CV.pdf and Release_Notes.pdf"
+
+    def model(t, lang):  # a model that only knows names written with spaces
+        i = t.find("Jean Dupont")
+        return [("PERSON", i, i + len("Jean Dupont"), 0.85)] if i >= 0 else []
+
+    engine = ScrubEngine(Config(languages=["en"], models={"en": "en_x"},
+                                builtin_recognizers=False))
+    monkeypatch.setattr(engine, "_model_findings", model)
+    found = {(d.entity_type, text[d.start:d.end]) for d in engine.detect(text)}
+    assert found == {("PERSON", "Jean_Dupont")}
+
+    off = ScrubEngine(Config(languages=["en"], models={"en": "en_x"},
+                             builtin_recognizers=False, code_aware=False))
+    monkeypatch.setattr(off, "_model_findings", model)
+    assert off.detect(text) == []

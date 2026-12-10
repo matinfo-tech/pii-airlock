@@ -8,7 +8,9 @@ model's name, place or organization only where the words around it are in that m
 language, or where there is too little text to tell.
 
 Function words that only one configured language uses ("the", "le", "der", "il") are
-counted around each finding; no model, no download, microseconds per call.
+counted around each finding; no model, no download, microseconds per call. Common
+languages with no model configured vote too: German text read by the English and French
+models ("Das Wetter ist schön") is foreign to both, so only its names are kept.
 """
 
 from __future__ import annotations
@@ -22,6 +24,8 @@ _WORD = re.compile(r"[^\W\d_]+")
 WINDOW = 120
 #: Fewer marker words than this around a finding: too little to tell, keep it.
 MIN_EVIDENCE = 2
+#: Languages whose text is common enough to recognize even with no model for them.
+VOTERS = ("en", "fr", "de", "es", "it", "pt", "nl")
 
 
 @cache
@@ -38,21 +42,35 @@ def stop_words(lang: str) -> frozenset[str]:
     return _stop_words(lang)
 
 
+def _others(langs: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(lang for lang in VOTERS if lang not in langs)
+
+
 @cache
 def _markers(langs: tuple[str, ...]) -> dict[str, frozenset[str]]:
-    """Per language, its function words that no other configured language shares."""
-    sets = {lang: _stop_words(lang) for lang in langs}
-    return {lang: words.difference(*(sets[o] for o in langs if o != lang))
-            for lang, words in sets.items()}
+    """Per language, the function words that tell it apart.
+
+    A configured language: those no other configured language shares. A language with no
+    model: those no other language at all shares, so a word such as "la" still counts for
+    configured French, never for Italian or Spanish. Ties go to the configured languages,
+    whose findings are then kept.
+    """
+    voters = langs + _others(langs)
+    sets = {lang: _stop_words(lang) for lang in voters}
+    markers = {}
+    for lang in voters:
+        rivals = langs if lang in langs else voters
+        markers[lang] = sets[lang].difference(*(sets[o] for o in rivals if o != lang))
+    return markers
 
 
 def votes(text: str, langs: tuple[str, ...]) -> dict[str, int]:
-    """Marker-word count per language in `text`."""
+    """Marker-word count in `text` per language: the configured ones, then the others."""
     markers = _markers(langs)
-    counts = dict.fromkeys(langs, 0)
+    counts = dict.fromkeys(markers, 0)
     for word in _WORD.findall(text.lower()):
-        for lang in langs:
-            if word in markers[lang]:
+        for lang, words in markers.items():
+            if word in words:
                 counts[lang] += 1
     return counts
 
@@ -107,6 +125,29 @@ def _name_runs(text: str, start: int, end: int,
     return runs
 
 
+# German capitalizes every noun, so a run of one capitalized word is often just a noun.
+# After an article or a possessive it is one ("das Budget", "Ihre Bestellung"); right
+# before the formal "Sie" it is a verb ("Rufen Sie", "Senden Sie uns"). Names take neither.
+_GERMAN_DETERMINERS = frozenset("""
+    der die das den dem des ein eine einen einem einer eines kein keine keinen keinem keiner
+    mein meine meinen meinem meiner dein deine deinen deinem deiner ihr ihre ihren ihrem
+    ihrer sein seine seinen seinem seiner unser unsere unseren unserem unserer euer eure
+    dieser diese diesen diesem dieses jeder jede jeden jedem jedes im am zum zur vom beim ins
+""".split())
+_PREVIOUS_WORD = re.compile(r"([^\W\d_]+)[ \t]+$")
+_FORMAL_NEXT = re.compile(r"[ \t]+Sie\b")
+
+
+def _german_common_word(text: str, start: int, end: int) -> bool:
+    """A single capitalized German word that is a noun or a verb, not a name."""
+    if " " in text[start:end]:
+        return False
+    before = _PREVIOUS_WORD.search(text, max(start - 20, 0), start)
+    if before and before.group(1).lower() in _GERMAN_DETERMINERS:
+        return True
+    return _FORMAL_NEXT.match(text, end) is not None
+
+
 def keep(text: str, start: int, end: int, lang: str,
          langs: tuple[str, ...]) -> list[tuple[int, int]]:
     """The parts of a `lang` model's finding at text[start:end] worth keeping.
@@ -115,12 +156,15 @@ def keep(text: str, start: int, end: int, lang: str,
     tell. Otherwise only the parts that read as proper names: the model of the text's
     own language misses names that another model finds, and recall comes first.
     """
-    if len(langs) < 2 or not _markers(langs).get(lang):
-        return [(start, end)]  # one language, or one without a word list: no basis
+    if not _markers(langs).get(lang):
+        return [(start, end)]  # a language without a word list: no basis
     around = text[max(start - WINDOW, 0):end + WINDOW]  # its own "le", "à" count too
     counts = votes(around, langs)
     best = max(counts.values())
     if best < MIN_EVIDENCE or counts[lang] * 2 >= best:
         return [(start, end)]
     spoken = [other for other, n in counts.items() if n * 2 >= best]
-    return _name_runs(text, start, end, frozenset().union(*map(_stop_words, spoken)))
+    runs = _name_runs(text, start, end, frozenset().union(*map(_stop_words, spoken)))
+    if "de" in spoken:
+        runs = [(s, e) for s, e in runs if not _german_common_word(text, s, e)]
+    return runs

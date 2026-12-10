@@ -79,6 +79,12 @@ def test_identifier_shapes():
     assert is_identifier("UserService") and is_identifier("setCount")
     assert is_identifier("ESNext") and is_identifier("XMLHttpRequest")
     assert not is_identifier("McDonald") and not is_identifier("Sarah")
+    for name in ("JoAnn", "JaMarcus", "LeeAnn", "AnnaBelle", "MaryKate", "TyShawn"):
+        assert not is_identifier(name), name
+    # A name prefix does not excuse code: the rest of the word is checked again.
+    for code in ("JavaScript", "JaCoCo", "KaTeX", "TaskFlow", "KeyError", "TypeScript",
+                 "AnnotationProcessor", "RabbitMQ"):
+        assert is_identifier(code), code
     assert not is_identifier("DUPONT")
 
 
@@ -118,7 +124,11 @@ def _refine(text: str, finding: str, entity: str = "PERSON", tag: str = "") -> l
     ("## Billing API", "Billing API", "PERSON", "PROPN"),
     ("| Area | Owner |\n|------|-------|\n| api | Sarah Johnson |", "Owner", "ORGANIZATION",
      "PROPN"),  # a table's column title
-    ("| Area | Owner |\n| :--- | ---: |", "Area", "PERSON", "PROPN"),
+    ("| Area | Owner |\n| :--- | ---: |", "Area", "LOCATION", "PROPN"),
+    ("| Area | Owner | Status |\n|---|---|---|", "Owner", "PERSON", "PROPN"),  # a usual title
+    # A label in front of a placeholder: scrubbing a scrubbed text mints nothing new.
+    ("fails in App.tsx. Mail <EMAIL_ADDRESS_596700> when fixed", "Mail", "LOCATION", "PROPN"),
+    ("Call <PHONE_NUMBER_120034> today", "Call", "PERSON", "PROPN"),
 ])
 def test_findings_on_technical_text_are_dropped(text, finding, entity, tag):
     assert _refine(text, finding, entity, tag) == []
@@ -147,6 +157,13 @@ def test_findings_on_technical_text_are_dropped(text, finding, entity, tag):
     ("| Area | Owner |\n|---|---|\n| api | Sarah |", "Sarah", "PERSON", "PROPN", ["Sarah"]),
     ("| Area | Sarah |\n| api | ok |", "Sarah", "PERSON", "PROPN", ["Sarah"]),  # no rule line
     ("#hashtag Sarah", "Sarah", "PERSON", "PROPN", ["Sarah"]),  # not a heading
+    # A roster names its columns after people: a person there is kept (a privacy-first
+    # trade-off; the small English model also reads "| Owner |" as a person).
+    ("| Week | Jean | Marie |\n|---|---|---|\n| 1 | api | docs |", "Marie", "PERSON", "PROPN",
+     ["Marie"]),
+    ("Meeting with JoAnn Smith", "JoAnn Smith", "PERSON", "PROPN", ["JoAnn Smith"]),
+    ("Thanks LeeAnn", "LeeAnn", "PERSON", "PROPN", ["LeeAnn"]),
+    ("cc Jean <PERSON_1> on it", "Jean", "PERSON", "PROPN", ["Jean"]),  # a first name
     # A code identifier cuts the finding instead of dropping it (found by test_properties).
     ("Jean Dupont updated useState", "Jean Dupont updated useState", "PERSON", "PROPN",
      ["Jean Dupont updated"]),
@@ -304,3 +321,24 @@ def test_scanning_a_long_run_takes_linear_time(unit):
     start = time.perf_counter()
     technical_spans(text)
     assert time.perf_counter() - start < 2.0
+
+
+def test_underscored_view_spaces_out_file_names_that_may_hold_a_name():
+    from pii_scrub.structure import underscored_view
+
+    text = "see Jean_Dupont_CV.pdf, MAX_RETRY_COUNT and test_user_login"
+    view, tokens = underscored_view(text)
+    assert len(view) == len(text)
+    assert view == "see Jean Dupont CV.pdf, MAX_RETRY_COUNT and test_user_login"
+    assert [text[s:e] for s, e in tokens] == ["Jean_Dupont_CV.pdf"]
+    assert underscored_view("cp a_b.txt /tmp && echo DONE_OK") == ("", [])
+
+
+def test_names_in_view_keep_only_full_names_inside_the_file_name():
+    from pii_scrub.structure import names_in_view, underscored_view
+
+    text = "Jean Dupont sent Jean_Dupont_CV.pdf and Docker_Compose_Notes.md"
+    view, tokens = underscored_view(text)
+    found = names_in_view(view, 0, len(view), tokens)
+    # Not the prose name (no token there), not "CV", not a run with a tool name in it.
+    assert [text[s:e] for s, e in found] == ["Jean_Dupont"]
