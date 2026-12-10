@@ -108,6 +108,24 @@ def test_dev_gate_has_floors_and_a_ceiling_for_extra_detections():
                         "DEV extra per 1,000 words 250.0 > 100.0"]
 
 
+def test_default_model_floors_are_never_looser_than_the_small_model_floors():
+    """thresholds-md.json gates what a default install runs: every floor it shares with
+    thresholds.json is at least as high, every ceiling at least as low."""
+    small = json.loads(THRESHOLDS.read_text("utf-8"))
+    shipped = json.loads((THRESHOLDS.parent / "thresholds-md.json").read_text("utf-8"))
+    looser = []
+    for key, limits in shipped.items():
+        for metric, value in limits.items():
+            other = small.get(key, {}).get(metric)
+            if other is None:
+                continue
+            if value > other if metric.startswith("max_") else value < other:
+                looser.append(f"{key} {metric} {value} (small models: {other})")
+    assert not looser
+    # Only the Italian fiscal code is left out: the default install has no Italian model.
+    assert set(small) - set(shipped) == {"IT_FISCAL_CODE"}
+
+
 @pytest.mark.eval
 def test_detection_quality_gate():
     if set(available_models(SMALL_MODELS)) != set(SMALL_MODELS):

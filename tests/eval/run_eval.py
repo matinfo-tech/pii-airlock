@@ -4,6 +4,8 @@
     python -m tests.eval.run_eval --gate          # exit 1 if below thresholds.json
     python -m tests.eval.run_eval -v              # also list misses and false positives
     python -m tests.eval.run_eval --models en=en_core_web_lg,fr=fr_core_news_lg
+    python -m tests.eval.run_eval --gate --models en=en_core_web_md,fr=fr_core_news_md \
+        --thresholds tests/eval/thresholds-md.json   # the default install, tighter floors
     python -m tests.eval.run_eval --backend gliner   # needs pii-airlock[gliner]
     python -m tests.eval.run_eval --threshold 0.4 --timing
 
@@ -472,6 +474,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--backend", choices=["spacy", "gliner"], default="spacy")
     ap.add_argument("--threshold", type=float, help="score_threshold (default: the config's)")
     ap.add_argument("--timing", action="store_true", help="print model load and scan times")
+    ap.add_argument("--thresholds", type=Path,
+                    help="floors for --gate (default: thresholds.json, or the backend's); "
+                         "the default models use thresholds-md.json")
     args = ap.parse_args(argv)
     if args.threshold is not None:
         SETTINGS["score_threshold"] = args.threshold
@@ -511,7 +516,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.timing:
         print("\ntiming: " + ", ".join(f"{label} {sec:.1f}s" for label, sec in timings))
     if args.gate:
-        path = THRESHOLDS_BY_BACKEND.get(args.backend, THRESHOLDS)
+        path = args.thresholds or THRESHOLDS_BY_BACKEND.get(args.backend, THRESHOLDS)
         thresholds = json.loads(path.read_text("utf-8"))
         failures = (check_gate(report, thresholds) + check_code_gate(code, thresholds)
                     + check_obfuscated_gate(disguised, thresholds)
