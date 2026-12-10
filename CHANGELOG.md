@@ -72,6 +72,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it already was for Anthropic and Gemini tool calls, so fewer tool names and path parts are
   read as names there.
 
+### Removed
+
+- Python 3.10 is no longer supported: it reached its end of life in October 2026 and gets no
+  security fixes. pii-airlock now needs Python 3.11 to 3.14; 0.9.2 stays installable on 3.10.
+  On Ubuntu 22.04, whose system Python is 3.10, `uv tool install --python 3.13 pii-airlock`
+  installs with a newer Python. The install commands for macOS and Windows now ask pipx for
+  Python 3.14, since Homebrew and python.org default to 3.15, where spaCy cannot load a model
+  yet. CI tests 3.11 to 3.14 on Linux, 3.14 on macOS, 3.11 and 3.14 on Windows, and runs the
+  quality gates on 3.14.
+
 ### Security
 
 - Gateway: tool-call arguments named `name`, `id`, `type`, `detail`, `format`, `language` (or

@@ -25,17 +25,30 @@ Close and reopen your terminal afterwards so the new command is found.
 
 ## Install pii-airlock
 
-```bash
-pipx install pii-airlock
-pii-airlock init
+pii-airlock runs on Python 3.11 to 3.14.
+
+::: code-group
+```bash [macOS]
+brew install python@3.14
+pipx install --python python3.14 pii-airlock
 ```
+```bash [Linux]
+pipx install pii-airlock
+```
+```powershell [Windows]
+pipx install --python 3.14 pii-airlock
+```
+:::
 
-This installs everything: the command-line tools, the hooks, the gateway, and Word and PDF support.
+Then set up your project with `pii-airlock init`. This installs everything: the command-line tools, the hooks, the
+gateway, and Word and PDF support.
 
-::: warning Python 3.15
-spaCy, which pii-airlock uses to spot names, does not run on Python 3.15 yet. If `pii-airlock doctor`
-reports `model load` as failed on Python 3.15, reinstall on 3.14:
-`pipx reinstall --python python3.14 pii-airlock`. Your downloaded models are kept.
+::: warning Why Python 3.14 on macOS and Windows
+Homebrew's default Python, and the newest one on python.org, is now 3.15. spaCy, which pii-airlock uses to spot
+names, cannot load a model on Python 3.15 yet, so the commands above ask pipx for 3.14. On Linux the system Python
+(3.12 on Ubuntu 24.04, 3.13 on Debian 13) works as is. If you already installed on 3.15 and `pii-airlock doctor`
+reports `model load` as failed, reinstall on 3.14: `pipx reinstall --python python3.14 pii-airlock`. Your
+downloaded models are kept.
 :::
 
 ## Download the language models

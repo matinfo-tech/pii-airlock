@@ -37,7 +37,7 @@ rm -rf .venv
 python3 -m venv .venv
 .venv/bin/python -m pip install -U pip
 .venv/bin/python -m pip install -e '.[dev]'
-``` CI runs them on Linux (Python 3.10–3.14) and on macOS + Windows.
+``` CI runs them on Linux (Python 3.11–3.14) and on macOS + Windows.
 
 - Releases: bump the version in `pyproject.toml`, `pii_scrub/__init__.py` **and**
   `plugins/pii-airlock/.claude-plugin/plugin.json` (a test checks all three).
