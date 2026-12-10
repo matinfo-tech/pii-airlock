@@ -51,7 +51,8 @@ STRUCTURAL_KEYS = frozenset({
     "model", "role", "type", "object", "name", "id", "tool_use_id", "tool_call_id",
     "call_id", "item_id", "previous_response_id", "file_id", "cachedContent",
     "media_type", "mime_type", "mimeType", "detail", "format", "language", "outcome",
-    "signature", "encrypted_content", "authorization_token", "cache_control",
+    "signature", "thoughtSignature", "thought_signature", "encrypted_content",
+    "authorization_token", "cache_control",
 })
 #: Structural keys whose value is a small protocol object, kept whole.
 _PROTOCOL_OBJECTS = frozenset({"cache_control"})
@@ -128,7 +129,12 @@ _DEFINITION_KEYS = frozenset({"tools", "functions", "response_format", "tool_cho
 _CODE_KEYS = frozenset({"command", "code", "cmd", "pattern", "path", "file_path", "glob"})
 _URI = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://\S+|www\.\S+")
 _DATA_URI = re.compile(r"data:([\w.+-]+/[\w.+-]+)?((?:;[\w-]+=[^;,]*)*);base64,", re.ASCII)
-_BASE64 = re.compile(r"[A-Za-z0-9+/=\s_-]{256,}", re.ASCII)
+#: Base64 characters, line breaks between them, padding only at the end. One pass
+#: that stops at the first space or tab, so prose is rejected after a word.
+_BASE64 = re.compile(r"\s*[A-Za-z0-9+/_\-\r\n]+={0,2}\s*", re.ASCII)
+_URLSAFE = str.maketrans("-_", "+/")
+_MIN_BLOB = 256
+_MIN_WRAP = 60  # MIME wraps base64 at 76 characters, PEM at 64
 #: Sibling keys that say what a ``data`` field holds.
 _MIME_KEYS = ("media_type", "mime_type", "mimeType")
 
@@ -146,7 +152,40 @@ def _base64_text(data: str, transform: Transform) -> str:
         text = base64.b64decode(data, validate=False).decode("utf-8")
     except (ValueError, UnicodeDecodeError):
         return data
-    return base64.b64encode(transform(text).encode("utf-8")).decode("ascii")
+    return _rescrubbed(data, text, transform)
+
+
+def _rescrubbed(data: str, text: str, transform: Transform) -> str:
+    """`data`, the base64 of `text`, with `text` scrubbed. Unchanged when nothing was
+    found, so an opaque value (a cursor, unpadded or URL-safe) keeps its exact bytes."""
+    cleaned = transform(text)
+    if cleaned == text:
+        return data
+    return base64.b64encode(cleaned.encode("utf-8")).decode("ascii")
+
+
+def _bare_base64(value: str) -> bytes | None:
+    """The bytes of a base64 blob sent with no declared type, or None for text.
+
+    A blob is one line, or lines of one width wrapped as MIME and PEM do, that decodes.
+    A table or a list (tabs, spaces, lines of other widths) is text, however long.
+    """
+    if len(value) < _MIN_BLOB or not _BASE64.fullmatch(value):
+        return None
+    lines = value.split()
+    width = len(lines[0])
+    if len(lines) > 1 and (width < _MIN_WRAP or width % 4
+                           or any(len(line) != width for line in lines[1:-1])
+                           or len(lines[-1]) > width):
+        return None
+    data = "".join(lines)
+    if len(data) % 4 == 1:  # no base64 has this length
+        return None
+    try:
+        return base64.b64decode(data.translate(_URLSAFE) + "=" * (-len(data) % 4),
+                                validate=True)
+    except ValueError:  # binascii.Error
+        return None
 
 
 def _binary(transform: Transform, mime: str | None, data: str) -> None:
@@ -175,9 +214,14 @@ def _sweep_string(value: str, transform: Transform, mime: str | None = None,
             return _base64_text(value, transform)
         _binary(transform, None if mime == "application/octet-stream" else mime, value)
         return value
-    if _BASE64.fullmatch(value) and " " not in value.strip():
-        _binary(transform, None, value)
-        return value  # a bare base64 blob (audio, image) with no declared type
+    raw = _bare_base64(value)
+    if raw is not None:
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            _binary(transform, None, value)
+            return value  # a bare base64 blob (audio, image) with no declared type
+        return _rescrubbed(value, text, transform)  # text sent as base64
     if code or _URI.fullmatch(value.strip()):
         return _code(transform)(value)
     return transform(value)

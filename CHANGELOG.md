@@ -17,6 +17,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The background helper (hook daemon) now starts when a Claude Code session starts, so the first
   prompt no longer waits about 2 seconds for the models to load.
 
+### Fixed
+
+- The gateway refused normal requests as unreadable files: a long text with no spaces (a
+  tab-separated table, a list with one item per line), and every Gemini conversation that sends
+  back a `thoughtSignature`. The table is now cleaned as text, and the signature is passed on
+  unchanged, like Anthropic's.
+- `hook_daemon: off` did not turn the background helper off: YAML reads a bare `off` as
+  `false`, so the setting was not recognized. Choice settings now accept `off` and `on` without
+  quotes, and any letter case.
+- A mistake in a settings file was ignored without a word. A misspelled key such as `deny_lst`
+  dropped the terms it held, and they left the machine. Unknown settings, values that are not
+  one of the choices and wrong types are now reported with the file, the line and the closest
+  valid name; the hooks fail closed until it is fixed.
+- A single word where a list is expected (`languages: en`, `allow_list: Acme`, a deny label
+  with one term) was split into letters. It is now a list of that word.
+- `doctor` and `status` crashed with a traceback on a broken settings file, although the hooks
+  send the user to `doctor`. They now show the problem on one line, and other commands print a
+  one-line error. `doctor` also warns when `hook_fallback: regex` is set, since names and places
+  are then not detected while the daemon is down.
+
 ### Security
 
 - When two detections overlapped, only the better-scored one was replaced, and the rest of the
@@ -25,6 +45,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them all. On the test corpus, phone numbers fully hidden went from 79% to 100%.
 - A `custom_patterns` entry with a `score` above 1, below 0 or not a number is refused with a
   clear error, like an invalid `regex`.
+- With `binary_parts: allow`, the same long texts with no spaces were taken for binary data and
+  sent without cleaning. Only one block that decodes as base64 now counts as binary; base64 that
+  decodes to text is decoded, cleaned and re-encoded.
+- The gateway forwarded the body of a GET, HEAD or DELETE request without scrubbing it, so a
+  client that sent a prompt with one of these methods sent it in clear. A body is now scrubbed,
+  or refused, whatever the method.
 
 ## [0.10.0] - 2026-12-10
 

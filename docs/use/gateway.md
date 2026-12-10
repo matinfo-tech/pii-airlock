@@ -119,8 +119,11 @@ in [Settings](/reference/settings).
   before: messages, system prompts, tool results and arguments, tool and schema descriptions, metadata,
   `user`, stop sequences, citations, prompt variables, code-execution parts. A new provider feature
   cannot slip past by being unknown.
-- Text files sent inline as base64 (a `text/plain` document, a CSV part) are decoded, cleaned and re-encoded.
-- Not cleaned: protocol fields the provider checks (model, role, type, ids, tool names, signatures), and
+- Text files sent inline as base64 (a `text/plain` document, a CSV part) are decoded, cleaned and re-encoded,
+  also when no type is given. A long text with no spaces, such as a tab-separated table or a list, is cleaned
+  as text: it counts as base64 only when it is one block that decodes.
+- Not cleaned: protocol fields the provider checks (model, role, type, ids, tool names, signatures such as
+  Gemini's `thoughtSignature`), and
   credentials meant for the provider (an MCP server's `authorization_token`).
 - Images, audio and files inside a request are never altered (they cannot be rewritten safely). What happens
   depends on `binary_parts` (see below).
