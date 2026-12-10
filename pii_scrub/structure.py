@@ -117,7 +117,7 @@ _WEAK = [re.compile(p) for p in (
     r"\b(?=\w*\d)(?=\w*[A-Za-z])\w+\b",                               # letters and digits
 )]
 _RELATIVE_PATH = re.compile(r"(?<![\w/@.-])[\w.@-]+(?:/[\w.@-]+)+/?")
-_WORDLIKE = re.compile(r"\b[A-Za-z][A-Za-z0-9]*\b")
+_WORDLIKE = re.compile(r"\b[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)*\b")
 
 
 def _technical_path(path: str) -> bool:
@@ -137,8 +137,13 @@ def technical_spans(text: str) -> list[tuple[int, int, bool]]:
               if _technical_path(m.group())]
     for rx in _WEAK:
         spans += [(m.start(), m.end(), False) for m in rx.finditer(text)]
-    spans += [(m.start(), m.end(), False) for m in _WORDLIKE.finditer(text)
-              if is_identifier(m.group())]
+    # CamelCase, with the dotted chain it ends ("System.InvalidOperationException"). Code
+    # identifiers ("useState") and chains cut a finding, so "Jean Dupont updated useState"
+    # keeps the name; a brand ("GitHub Actions") is part of the phrase around it.
+    for m in _WORDLIKE.finditer(text):
+        token = m.group()
+        if any(map(is_identifier, token.split("."))):
+            spans.append((m.start(), m.end(), token[0].islower() or "." in token))
     return spans
 
 

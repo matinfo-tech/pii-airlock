@@ -50,7 +50,7 @@ proxy = []
 # sentencepiece + protobuf: the model's tokenizer fails to load without them.
 gliner = ["gliner>=0.2.13", "sentencepiece>=0.2", "protobuf>=4"]
 all = []
-dev = ["pytest>=8.0", "ruff>=0.5"]
+dev = ["pytest>=8.0", "ruff>=0.5", "hypothesis>=6.100"]
 
 [project.scripts]
 pii-airlock = "pii_scrub.cli:app"
