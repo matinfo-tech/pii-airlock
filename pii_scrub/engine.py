@@ -58,6 +58,9 @@ _LONG_IDS = frozenset({
 
 
 # What spaCy's NER yields; a model reading another language's text invents these.
+# Characters per spaCy batch in prime(). spaCy pads a batch to its longest text, so 32
+# chunks of a large file at once took 7 GB for 1 MB of text; one at a time, 1.7 GB.
+_BATCH_CHARS = 100_000
 _NER_TYPES = frozenset({"PERSON", "LOCATION", "ORGANIZATION", "NRP", "DATE_TIME"})
 
 
@@ -192,13 +195,14 @@ class ScrubEngine:
     def _names_in_file_names(self, text: str, langs: tuple[str, ...]) -> list[Finding]:
         """PERSON in a file name such as "Jean_Dupont_CV.pdf", read with spaces."""
         view, tokens = structure.underscored_view(text)
-        if not tokens:
-            return []
+        lines = structure.token_lines(view, tokens)
+        self.prime([view[a:b] for a, b, _ in lines], langs[0] if len(langs) == 1 else None)
         return [("PERSON", s, e, score)
+                for a, b, inside in lines
                 for lang in langs
-                for entity, start, end, score, *_tag in self._model_findings(view, lang)
+                for entity, start, end, score, *_tag in self._model_findings(view[a:b], lang)
                 if entity == "PERSON"
-                for s, e in structure.names_in_view(view, start, end, tokens)]
+                for s, e in structure.names_in_view(view, a + start, a + end, inside)]
 
     def _analyze(self, text: str, language: str | None = None,
                  deobfuscate: bool = True) -> list[Detection]:
@@ -213,7 +217,7 @@ class ScrubEngine:
             findings.extend(detect_fallback(text))
         else:
             langs = tuple(self._langs(language))
-            spans: list[tuple[int, int, bool]] | None = None
+            spans: structure.TechnicalSpans | None = None
             for lang in langs:
                 for entity, start, end, score, *tag in self._model_findings(text, lang):
                     if entity not in _NER_TYPES:
@@ -325,8 +329,10 @@ class ScrubEngine:
                         todo.append((text, key))
                 if not todo:
                     continue
+                longest = max(len(t) for t, _ in todo)
                 batch = nlp_engine.process_batch(
-                    texts=[t for t, _ in todo], language=lang, batch_size=32
+                    texts=[t for t, _ in todo], language=lang,
+                    batch_size=max(1, min(32, _BATCH_CHARS // longest)),
                 )
                 for (text, key), (_, artifacts) in zip(todo, batch, strict=True):
                     self._cache_put(key, analyzer.analyze(

@@ -41,8 +41,10 @@ _TOOL_FIELDS: dict[str, tuple[str, ...]] = {
     "WebSearch": ("query",),
 }
 
-# Chunk size for scanning file contents (spaCy refuses texts over ~1M chars).
-_CHUNK_CHARS = 100_000
+# Chunk size for scanning file contents. spaCy refuses texts over ~1M chars, and Presidio's
+# context step grows with the square of a chunk: 50,000 is 15-20% faster than 100,000 with
+# the same findings; 20,000 starts to lose names (measured with scripts/bench.py).
+_CHUNK_CHARS = 50_000
 
 
 class _ScanError(Exception):

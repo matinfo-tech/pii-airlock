@@ -14,6 +14,8 @@ Pure functions, no engine import: used by the engine on every text, and by coden
 from __future__ import annotations
 
 import re
+from bisect import bisect_left, bisect_right
+from itertools import accumulate
 
 from . import langguess
 from .mapping import ANY_TOKEN_RE
@@ -142,8 +144,36 @@ def _technical_path(path: str) -> bool:
             or not any(p[:1].isupper() for p in parts))
 
 
-def technical_spans(text: str) -> list[tuple[int, int, bool]]:
-    """(start, end, strong) of every technical token in `text`."""
+class TechnicalSpans(tuple):
+    """(start, end, strong) spans sorted by start, with lookups that do not scan them all.
+
+    A long text has thousands of spans and of model findings: checking each finding
+    against every span grows with the square of the text.
+    """
+
+    def __new__(cls, spans) -> TechnicalSpans:
+        return super().__new__(cls, sorted(spans))
+
+    def __init__(self, spans) -> None:
+        self._starts = [s for s, _, _ in self]
+        # _reach[i]: the furthest end among the first i + 1 spans.
+        self._reach = list(accumulate((e for _, e, _ in self), max))
+        self._longest = max((e - s for s, e, _ in self), default=0)
+
+    def covers(self, start: int, end: int) -> bool:
+        """True if one span holds all of text[start:end]."""
+        i = bisect_right(self._starts, start)
+        return i > 0 and self._reach[i - 1] >= end
+
+    def overlapping(self, start: int, end: int) -> list[tuple[int, int, bool]]:
+        """The spans that share at least one character with text[start:end]."""
+        first = bisect_right(self._starts, start - self._longest)
+        last = bisect_left(self._starts, end)
+        return [span for span in self[first:last] if span[1] > start]
+
+
+def technical_spans(text: str) -> TechnicalSpans:
+    """(start, end, strong) of every technical token in `text`, sorted by start."""
     spans = [(m.start(), m.end(), True) for m in ANY_TOKEN_RE.finditer(text)]
     for rx in _STRONG:
         spans += [(m.start(), m.end(), True) for m in rx.finditer(text) if m.end() > m.start()]
@@ -158,7 +188,7 @@ def technical_spans(text: str) -> list[tuple[int, int, bool]]:
         token = m.group()
         if any(map(is_identifier, token.split("."))):
             spans.append((m.start(), m.end(), token[0].islower() or "." in token))
-    return spans
+    return TechnicalSpans(spans)
 
 
 # --- names inside file names -------------------------------------------------
@@ -190,6 +220,23 @@ def underscored_view(text: str) -> tuple[str, list[tuple[int, int]]]:
     return "".join(chars), tokens
 
 
+def token_lines(text: str, tokens: list[tuple[int, int]]
+                ) -> list[tuple[int, int, list[tuple[int, int]]]]:
+    """(start, end, tokens) of each line holding some of `tokens` (in text order).
+
+    The model reads these lines only, not the whole text a second time."""
+    out: list[tuple[int, int, list[tuple[int, int]]]] = []
+    for token in tokens:
+        start = text.rfind("\n", 0, token[0]) + 1
+        end = text.find("\n", token[1])
+        end = len(text) if end < 0 else end
+        if out and out[-1][0] == start:
+            out[-1][2].append(token)
+        else:
+            out.append((start, end, [token]))
+    return out
+
+
 def names_in_view(view: str, start: int, end: int,
                   tokens: list[tuple[int, int]]) -> list[tuple[int, int]]:
     """The full names (two capitalized words or more, none technical) of a model's
@@ -207,7 +254,7 @@ def names_in_view(view: str, start: int, end: int,
 
 
 def _line_start(text: str, start: int) -> bool:
-    return not text[:start].rsplit("\n", 1)[-1].strip(LINE_OPENERS)
+    return not text[text.rfind("\n", 0, start) + 1:start].strip(LINE_OPENERS)
 
 
 def _pieces(text: str, start: int, end: int,
@@ -330,7 +377,7 @@ def _shaped_like_a_name(text: str, entity: str, start: int, end: int, tag: str) 
 
 
 def refine(text: str, entity: str, start: int, end: int,
-           spans: list[tuple[int, int, bool]], tag: str = "") -> list[tuple[int, int]]:
+           spans: TechnicalSpans, tag: str = "") -> list[tuple[int, int]]:
     """The parts of a model finding at text[start:end] that still count (see module doc).
 
     Dropped when it lies inside a technical token; cut where it runs into a strong one or
@@ -338,9 +385,9 @@ def refine(text: str, entity: str, start: int, end: int,
     breaks; each remaining part kept only if shaped like a name."""
     if entity not in NER_TYPES:
         return [(start, end)]
-    if any(s <= start and end <= e for s, e, _ in spans):
+    if spans.covers(start, end):
         return []
-    cuts = [(s, e) for s, e, strong in spans if strong and s < end and start < e]
+    cuts = [(s, e) for s, e, strong in spans.overlapping(start, end) if strong]
     # The model read one of our placeholders as part of a name ("Mail <EMAIL_ADDRESS_1>"),
     # or the word in front of one on its own: one word there is context, a full name still
     # counts. So scrubbing a scrubbed text finds nothing new.
@@ -348,7 +395,7 @@ def refine(text: str, entity: str, start: int, end: int,
                    or _before_placeholder(text, end))
     cuts += [(m.start(), m.end()) for m in _PIPE.finditer(text, start, end)]
     return [(s, e) for s, e in _pieces(text, start, end, cuts)
-            if not any(a <= s and e <= b for a, b, _ in spans)
+            if not spans.covers(s, e)
             and _shaped_like_a_name(text, entity, s, e, tag)
             and (not cuts or _capitalised(text, s, e))
             and not (placeholder and len(_LETTERS.findall(text, s, e)) == 1)]

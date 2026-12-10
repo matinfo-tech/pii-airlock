@@ -17,6 +17,7 @@ from hypothesis import strategies as st
 from pii_scrub.config import Config
 from pii_scrub.engine import ScrubEngine
 from pii_scrub.mapping import Mapping
+from pii_scrub.structure import TechnicalSpans
 
 settings.register_profile("pii-airlock", derandomize=True, deadline=None, max_examples=150,
                           suppress_health_check=[HealthCheck.too_slow])
@@ -141,3 +142,17 @@ def test_no_name_is_left_in_clear(text):
     for name in NAMES:
         assert name not in scrubbed
         assert name.split()[1] not in scrubbed  # the last name alone either
+
+
+spans = st.lists(st.tuples(st.integers(0, 60), st.integers(0, 20), st.booleans())
+                 .map(lambda t: (t[0], t[0] + t[1], t[2])), max_size=12)
+
+
+@given(found=spans, start=st.integers(0, 70), length=st.integers(0, 20))
+def test_span_lookups_answer_like_a_full_scan(found, start, length):
+    """The sorted index finds what checking every span finds, nested and empty spans too."""
+    end = start + length
+    index = TechnicalSpans(found)
+    assert index.covers(start, end) == any(s <= start and end <= e for s, e, _ in found)
+    assert sorted(index.overlapping(start, end)) == sorted(
+        span for span in found if span[0] < end and start < span[1])
