@@ -20,9 +20,10 @@ from pii_scrub.mapping import Mapping
 
 settings.register_profile("pii-airlock", derandomize=True, deadline=None, max_examples=150,
                           suppress_health_check=[HealthCheck.too_slow])
-# A longer random search after changing the rules:
+# A longer random search after changing the rules, and weekly in CI (long-tests.yml):
 #   HYPOTHESIS_PROFILE=deep pytest tests/test_properties.py
-settings.register_profile("deep", deadline=None, max_examples=3000,
+# A failure prints a @reproduce_failure line that replays it exactly.
+settings.register_profile("deep", deadline=None, max_examples=3000, print_blob=True,
                           suppress_health_check=[HealthCheck.too_slow])
 settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "pii-airlock"))
 

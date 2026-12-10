@@ -78,7 +78,7 @@ Every pull request runs:
   unchanged, the reply must come back exactly, and a request with no personal data must be forwarded unchanged.
   The Claude Code hooks are tested the same way on commands, files and prompts.
 - **Property-based tests**: generated paths, commands, identifiers, versions, hashes and links (150 cases per test on
-  every run, 3,000 in a longer run before a rule change). Even when the model is made to call them names, they are
+  every run; 3,000 new random cases per test every week and before a rule change). Even when the model is made to call them names, they are
   never replaced, and a name next to them is still found.
 
 To check your own setup, run `python -m tests.eval.run_eval -v` from a clone of the repository (see

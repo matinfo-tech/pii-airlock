@@ -29,6 +29,10 @@ found, scrub and restore round-trip):
 HYPOTHESIS_PROFILE=deep pytest -q tests/test_properties.py
 ```
 
+The `Long tests` workflow runs the same every Monday, with new random cases each time; it can also be started by hand
+from the Actions tab. A failure there prints a `@reproduce_failure` line: add it above the failing test to replay the
+case locally.
+
 If your virtualenv breaks with `.venv/bin/pytest: bad interpreter` (it points at
 an old folder), recreate it:
 
