@@ -37,7 +37,10 @@ Save the answer to a file, say `answer.txt`, then:
 pii-airlock restore answer.txt -o answer.final.txt
 ```
 
-The placeholders are replaced by the real names and emails.
+The placeholders are replaced by the real names and emails. `restore` looks in every mapping of the project. If two
+of them give one placeholder different values (`<PERSON_1>` is reused from one file to the next with
+`token_style: sequential`), it stops and names them; pass the right one with `--map`. A mapping it cannot decrypt is
+skipped with a warning, and `restore` fails only if a placeholder is then left.
 
 ::: danger The mapping contains the real data
 Never email, upload or commit a map file, and delete mappings when you have finished restoring.

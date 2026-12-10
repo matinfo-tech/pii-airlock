@@ -45,12 +45,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them all. On the test corpus, phone numbers fully hidden went from 79% to 100%.
 - A `custom_patterns` entry with a `score` above 1, below 0 or not a number is refused with a
   clear error, like an invalid `regex`.
-- With `binary_parts: allow`, the same long texts with no spaces were taken for binary data and
-  sent without cleaning. Only one block that decodes as base64 now counts as binary; base64 that
-  decodes to text is decoded, cleaned and re-encoded.
+- With `binary_parts: allow`, a long text with no spaces (a tab-separated table, a list with one
+  item per line) was taken for binary data and sent without cleaning. Only one block that
+  decodes as base64 now counts as binary; base64 that decodes to text is decoded, cleaned and
+  re-encoded.
 - The gateway forwarded the body of a GET, HEAD or DELETE request without scrubbing it, so a
   client that sent a prompt with one of these methods sent it in clear. A body is now scrubbed,
   or refused, whatever the method.
+- `restore` without `--map` applied every mapping of the project, newest first. With
+  `token_style: sequential`, `<PERSON_1>` exists in each, so a file could get another file's
+  person back. `restore` now stops and names the mappings when two give a placeholder different
+  values, and restores in one pass. A mapping it cannot decrypt is skipped with a warning
+  instead of stopping every restore; it fails only if a placeholder is then left.
 
 ## [0.10.0] - 2026-12-10
 
