@@ -62,9 +62,6 @@ def _require_deps():
         ) from exc
 
 
-_BODY_METHODS = {"POST", "PUT", "PATCH"}
-
-
 def _is_generation_endpoint(adapter, path: str) -> bool:
     return any(frag in path for frag in adapter.request_endpoints)
 
@@ -155,7 +152,8 @@ def build_app(
         # Per request, not at startup: the stable-token key rotates (token_rotation).
         mapping = mapping_store.create(token_key(config),
                                        surrogates=config.token_style == "surrogate")
-        has_body = bool(body) and request.method in _BODY_METHODS
+        # Every body is scrubbed or refused, whatever the method: a GET can carry one.
+        has_body = bool(body)
         scrub_this = has_body and _is_generation_endpoint(adapter, path)
         if has_body and not scrub_this and not _is_passthrough(config, provider, path):
             return Response(

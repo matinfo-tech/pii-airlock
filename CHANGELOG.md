@@ -33,6 +33,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one-line error. `doctor` also warns when `hook_fallback: regex` is set, since names and places
   are then not detected while the daemon is down.
 
+### Security
+
+- The gateway forwarded the body of a GET, HEAD or DELETE request without scrubbing it, so a
+  client that sent a prompt with one of these methods sent it in clear. A body is now scrubbed,
+  or refused, whatever the method.
+
 ## [0.10.0] - 2026-12-10
 
 Upgrading is recommended: this release fixes cases where personal data and secrets left the

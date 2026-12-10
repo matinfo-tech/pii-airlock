@@ -129,6 +129,8 @@ def _refine(text: str, finding: str, entity: str = "PERSON", tag: str = "") -> l
     # A label in front of a placeholder: scrubbing a scrubbed text mints nothing new.
     ("fails in App.tsx. Mail <EMAIL_ADDRESS_596700> when fixed", "Mail", "LOCATION", "PROPN"),
     ("Call <PHONE_NUMBER_120034> today", "Call", "PERSON", "PROPN"),
+    # A function word opening a line, before a person's placeholder (the German model).
+    ("Since <PERSON_436396> changed src/billing/invoice.py", "Since", "PERSON", "PROPN"),
 ])
 def test_findings_on_technical_text_are_dropped(text, finding, entity, tag):
     assert _refine(text, finding, entity, tag) == []
@@ -164,6 +166,8 @@ def test_findings_on_technical_text_are_dropped(text, finding, entity, tag):
     ("Meeting with JoAnn Smith", "JoAnn Smith", "PERSON", "PROPN", ["JoAnn Smith"]),
     ("Thanks LeeAnn", "LeeAnn", "PERSON", "PROPN", ["LeeAnn"]),
     ("cc Jean <PERSON_1> on it", "Jean", "PERSON", "PROPN", ["Jean"]),  # a first name
+    ("Jean <PERSON_1> changed it", "Jean", "PERSON", "PROPN", ["Jean"]),  # opening the line
+    ("Will said <PERSON_1> is out", "Will", "PERSON", "PROPN", ["Will"]),  # no placeholder next
     # A code identifier cuts the finding instead of dropping it (found by test_properties).
     ("Jean Dupont updated useState", "Jean Dupont updated useState", "PERSON", "PROPN",
      ["Jean Dupont updated"]),
