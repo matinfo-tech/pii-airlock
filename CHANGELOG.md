@@ -17,6 +17,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The background helper (hook daemon) now starts when a Claude Code session starts, so the first
   prompt no longer waits about 2 seconds for the models to load.
 
+### Fixed
+
+- The gateway refused normal requests as unreadable files: a long text with no spaces (a
+  tab-separated table, a list with one item per line), and every Gemini conversation that sends
+  back a `thoughtSignature`. The table is now cleaned as text, and the signature is passed on
+  unchanged, like Anthropic's.
+
+### Security
+
+- With `binary_parts: allow`, the same long texts with no spaces were taken for binary data and
+  sent without cleaning. Only one block that decodes as base64 now counts as binary; base64 that
+  decodes to text is decoded, cleaned and re-encoded.
+
 ## [0.10.0] - 2026-12-10
 
 Upgrading is recommended: this release fixes cases where personal data and secrets left the

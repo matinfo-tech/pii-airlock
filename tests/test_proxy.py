@@ -301,6 +301,22 @@ def test_unknown_endpoint_with_body_is_refused():
     assert "hit" not in sent
 
 
+@pytest.mark.parametrize("mode", ["scan", "allow"])
+def test_a_table_with_no_spaces_is_scrubbed_not_refused_as_binary(mode):
+    sent = {}
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        sent["body"] = request.content.decode()
+        return httpx.Response(200, json={"ok": True})
+
+    table = "".join(f"Alice\tSmith\t06{i:08d}\n" for i in range(20))
+    client = _client(_app_cfg(upstream, binary_parts=mode))
+    resp = client.post("/openai/v1/chat/completions", json={
+        "model": "gpt-x", "messages": [{"role": "user", "content": table}]})
+    assert resp.status_code == 200
+    assert "Alice" not in sent["body"]
+
+
 def test_passthrough_paths_opt_in_forwards_raw():
     sent = {}
 

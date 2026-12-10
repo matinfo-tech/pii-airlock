@@ -391,6 +391,58 @@ def test_base64_text_files_are_decoded_scrubbed_and_reencoded(provider, body, pa
     assert "SEEN" in base64.b64decode(path(out)).decode()
 
 
+# Long texts with no space, which only look like base64: a table and a list of names.
+_TABLE = "".join(f"zq{i}zq\tDupont\t06{i:08d}\n" for i in range(20))
+_NAMES = "".join(f"zq{i}zq_Dupont\n" for i in range(30))
+_WRAPPED_PNG = "\n".join(_B64_PNG[i:i + 76] for i in range(0, len(_B64_PNG), 76))
+
+
+def _user_text(text: str) -> dict:
+    return {"messages": [{"role": "user", "content": text}]}
+
+
+@pytest.mark.parametrize("text", [_TABLE, _NAMES], ids=["tsv", "list"])
+def test_long_text_without_spaces_is_scrubbed_not_taken_for_base64(text):
+    out = scrub_payload(_user_text(text), get_adapter("openai"), _scan)
+    assert not _CANARY.findall(json.dumps(out))
+
+
+@pytest.mark.parametrize("blob", [_B64_PNG, _WRAPPED_PNG], ids=["one-line", "mime-wrapped"])
+def test_a_bare_base64_blob_is_still_binary(blob):
+    seen: list[str] = []
+
+    def scan(text):
+        seen.append(text)
+        return text
+
+    out = scrub_payload(_user_text(blob), get_adapter("openai"), scan)
+    assert out["messages"][0]["content"] == blob
+    assert not any(blob[:40] in s for s in seen)
+
+
+@pytest.mark.parametrize("key", ["thoughtSignature", "thought_signature"])
+def test_a_gemini_thought_signature_is_kept_and_not_taken_for_a_file(key):
+    part = {"text": "ok", key: _B64_PNG}
+    body = {"contents": [{"role": "model", "parts": [part]}]}
+    assert payload.binary_parts(body, get_adapter("gemini")) == []
+    out = scrub_payload(body, get_adapter("gemini"), _scan)
+    assert out["contents"][0]["parts"][0][key] == _B64_PNG
+
+
+def test_base64_text_with_nothing_to_hide_keeps_its_exact_bytes():
+    cursor = base64.urlsafe_b64encode(json.dumps(
+        {"page": 7, "sort": "created_at", "filter": "status:open?"} | {
+            f"k{i}": "v" for i in range(30)}).encode()).decode().rstrip("=")
+    out = scrub_payload(_user_text(cursor), get_adapter("openai"), _scan)
+    assert out["messages"][0]["content"] == cursor
+
+
+def test_bare_base64_text_is_decoded_scrubbed_and_reencoded():
+    data = base64.b64encode(_TABLE.encode()).decode()
+    out = scrub_payload(_user_text(data), get_adapter("openai"), _scan)
+    assert "SEEN" in base64.b64decode(out["messages"][0]["content"]).decode()
+
+
 def test_structural_key_list_is_short_and_explicit():
     # Every exemption is a hole by definition: keep the list reviewable.
     assert len(STRUCTURAL_KEYS) <= 30
