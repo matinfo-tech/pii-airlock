@@ -44,8 +44,12 @@ This applies to every text: prompts, files, command output, gateway requests. E-
 secrets, your `deny_list` and your `custom_patterns` are never affected. To report every model finding
 again, set `code_aware: false`.
 
-A name written only inside a file name, such as `Jean_Dupont_CV.pdf`, is part of the file name and is no
-longer found on its own.
+A name found anywhere in a request is also replaced where it is a path segment or part of a file name:
+`/home/dupont/app` and `Jean_Dupont_CV.pdf` once "Jean Dupont" appears. Only a person's full name and its
+parts are looked for there: a word found on its own (`Orion`, `Will`) is never replaced inside a path, an
+identifier or a file name, and `max-width` stays as it is after "Max Keller". To leave paths and file names
+as they are, set `path_usernames: keep`. A name written only inside a file name, with nothing else naming the
+person, is not found.
 
 A Git remote such as `git@github.com:acme/app.git` is not an e-mail address, and a browser version such
 as `Chrome/131.0.0.0` is not an IP address.

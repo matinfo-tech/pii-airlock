@@ -63,6 +63,12 @@ builtin_recognizers: true
 # custom_patterns are never affected. false = report every model finding.
 code_aware: true
 
+# A person's name found anywhere in a request is replaced wherever else it appears,
+# including as a path segment or in a file name: /home/dupont/ after "Jean Dupont",
+# Jean_Dupont_CV.pdf. A word found alone ("bin", "Server") is never looked for inside a
+# path. keep = leave paths and file names as they are, even when they hold a name.
+path_usernames: tokenize
+
 # Which model finds names, organizations and places:
 #   spacy  -> one spaCy model per language (`models:` above)
 #   gliner -> one multilingual GLiNER model for every language; needs

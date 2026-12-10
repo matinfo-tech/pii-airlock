@@ -30,6 +30,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   names found. New setting `code_aware` (default `true`); a project that is not trusted may only
   turn it off. A name written only inside a file name (`Jean_Dupont_CV.pdf`) is no longer found
   on its own.
+- A value found once is looked for again more carefully. A word found on its own is no longer
+  replaced inside paths, identifiers and file names: one false alarm on `bin` used to replace
+  every `/bin/` in the request. A person's full name and its parts still are, as a whole path
+  segment or file-name part (`/home/dupont/`, `Jean_Dupont_CV.pdf`); `path_usernames: keep`
+  leaves paths alone. The first word of a name is matched only as written, so "Max Keller"
+  no longer turns `max-width` into a placeholder, nor a span such as "Ask Dupont" every "ask".
+  In gateway requests, a name found in prose is now also replaced in commands and paths of
+  tool calls: before, `/home/dupont/app` was replaced in a tool result but sent in clear in
+  the Bash command next to it.
 - A Git remote over SSH (`git@github.com:acme/app.git`) is no longer an e-mail address, and a
   browser version (`Chrome/131.0.0.0`) is no longer an IP address.
 - Card and account numbers with dots between the digit groups (`4111.1111.1111.1111`) are now
