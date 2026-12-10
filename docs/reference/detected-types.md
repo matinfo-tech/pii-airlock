@@ -34,6 +34,9 @@ These check the number's built-in check digit, so a random number does not trigg
 
 ## Developer content
 
+[Detection quality](/reference/detection-quality) gives the false-alarm rates on developer content, and what is
+still missed.
+
 Paths, links, identifiers, versions, hashes, flags and package names are never a name. When the language
 model reads one as a person, a place or an organization (`bin` in `/usr/local/bin/tool`, `Traceback` in a
 Python error, `useState`, `Run` at the start of a command), the finding is dropped. When a finding runs into
