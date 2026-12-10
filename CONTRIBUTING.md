@@ -43,6 +43,12 @@ python3 -m venv .venv
   `plugins/pii-airlock/.claude-plugin/plugin.json` (a test checks all three).
 - Detection changes: run `python -m tests.eval.run_eval -v` (needs `en_core_web_sm`,
   `fr_core_news_sm`, `de_core_news_sm` and `it_core_news_sm`) and add a labeled case to `tests/eval/corpus.jsonl`; CI gates on it.
+  CI also gates the default install, with floors just under its measured numbers:
+  `python -m tests.eval.run_eval --gate --models en=en_core_web_md,fr=fr_core_news_md
+  --thresholds tests/eval/thresholds-md.json`. When a change improves these numbers, raise
+  the floors in `thresholds-md.json` with it, so they can only go up.
+  `pytest -m eval tests/e2e` runs the gateway and the hooks with whichever of the two model
+  sets is installed.
   A weekly job also gates the GLiNER backend (`--backend gliner`, needs `pii-airlock[gliner]`).
 - Tests stub Presidio/spaCy, so they need no model download and no network.
 - Keep new code lint-clean and add tests for new behavior.

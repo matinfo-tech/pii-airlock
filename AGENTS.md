@@ -29,6 +29,9 @@ pip install -e ".[dev,all]"
 ruff check .                         # lint, must pass
 pytest -q                            # tests, offline, must pass
 python -m tests.eval.run_eval -v     # detection quality (needs the small spaCy models)
+python -m tests.eval.run_eval --gate --models en=en_core_web_md,fr=fr_core_news_md \
+  --thresholds tests/eval/thresholds-md.json   # the default install, tighter floors
+pytest -m eval tests/e2e             # gateway and hooks with the real models
 cd docs && npm ci && npm run build   # build the docs site, must pass when docs change
 ```
 

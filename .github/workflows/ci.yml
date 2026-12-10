@@ -116,6 +116,7 @@ jobs:
     name: eval gate
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -134,5 +135,35 @@ jobs:
           python -m spacy download it_core_news_sm
       - name: Eval gate
         run: python -m tests.eval.run_eval --gate -v
+      - name: End to end with the real models (gateway, hooks)
+        run: pytest -m eval -q tests/e2e
+
+  eval-shipped:
+    # The same gate on what a default install runs (en_core_web_md + fr_core_news_md),
+    # with the tighter floors of thresholds-md.json: they sit just under the measured
+    # numbers, so a change that adds false alarms or loses a name fails here.
+    name: eval gate (default models)
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install (with dev extras and models)
+        run: |
+          pip install -e ".[dev]"
+          python -m spacy download en_core_web_md
+          python -m spacy download fr_core_news_md
+      - name: Eval gate
+        run: >-
+          python -m tests.eval.run_eval --gate -v
+          --models en=en_core_web_md,fr=fr_core_news_md
+          --thresholds tests/eval/thresholds-md.json
       - name: End to end with the real models (gateway, hooks)
         run: pytest -m eval -q tests/e2e
