@@ -99,7 +99,7 @@ def test_init_reports_ready(monkeypatch, tmp_path):
     cli.init(hooks=False, skip_models=False, host="127.0.0.1", port=8745)
 
     rendered = unstyle("\n".join(text for text, _ in out))
-    assert ": done." in rendered and "✓ Guarding" in rendered
+    assert "✨ Done." in rendered and "✓ Guarding" in rendered
     assert "pii-airlock proxy" in rendered
 
 
@@ -116,9 +116,10 @@ def test_doctor_exits_nonzero_when_missing_requirements(monkeypatch):
         cli.doctor()
 
     assert exc.value.exit_code == 1
-    assert unstyle(out[0][0]) == f"✗ pii-airlock {cli.__version__}: 1 problem to fix."
+    assert unstyle(out[0][0]) == "✗ 1 problem to fix."
     rendered = unstyle("\n".join(text for text, _ in out))
-    assert "✗ installed models: missing: en_model" in rendered
+    assert f"✓ pii-airlock {cli.__version__}  (" in rendered
+    assert "✗ en_model: missing" in rendered
     assert "download-models" in rendered
 
 
@@ -138,8 +139,8 @@ def test_doctor_flags_a_model_a_reinstall_would_drop(monkeypatch):
     cli.doctor()  # no typer.Exit: it works today
 
     rendered = unstyle("\n".join(text for text, _ in out))
-    assert "✗" not in rendered and "everything is ready" in rendered
-    assert "· model location: en_model only inside" in rendered
+    assert "✗" not in rendered and "Everything is ready." in rendered
+    assert "· en_model: en_model is only inside the app's environment" in rendered
 
 
 def test_doctor_fails_when_gateway_deps_are_gone(monkeypatch):
@@ -155,7 +156,7 @@ def test_doctor_fails_when_gateway_deps_are_gone(monkeypatch):
     with pytest.raises(cli.typer.Exit):
         cli.doctor()
 
-    assert "✗ gateway deps: missing: uvicorn" in unstyle("\n".join(t for t, _ in out))
+    assert "✗ Gateway: missing uvicorn" in unstyle("\n".join(t for t, _ in out))
 
 
 def test_doctor_fails_when_a_model_imports_but_does_not_load(monkeypatch):
@@ -175,8 +176,7 @@ def test_doctor_fails_when_a_model_imports_but_does_not_load(monkeypatch):
         cli.doctor()
 
     rendered = unstyle("\n".join(t for t, _ in out))
-    assert "✓ installed models\n" in rendered
-    assert "✗ model load: spaCy 3.8 cannot load models" in rendered
+    assert "✗ en_model: spaCy 3.8 cannot load models" in rendered
 
 
 def _guard(root, text):
@@ -316,15 +316,17 @@ def test_doctor_names_a_stand_in_model(monkeypatch):
     cli.doctor()
 
     rendered = unstyle("\n".join(t for t, _ in out))
-    assert "· model stand-in: en_core_web_md -> en_core_web_lg" in rendered
+    assert "· en_core_web_md: stand-in en_core_web_lg is used" in rendered
 
 
 def test_report_lines_colour_the_mark_and_flag_problems():
-    ok = cli._line("ok", "model load", "ok")
-    assert unstyle(ok) == "  ✓ model load" and "\x1b[32m" in ok  # green, "ok" detail dropped
-    fail = cli._line("fail", "gateway deps", "missing: uvicorn")
-    assert unstyle(fail) == "  ✗ gateway deps: missing: uvicorn" and "\x1b[31m" in fail
+    ok = cli._line("ok", "Model load", "ok")
+    assert unstyle(ok) == "  ✓ Model load" and "\x1b[32m" in ok  # green, "ok" detail dropped
+    fail = cli._line("fail", "Gateway", "missing uvicorn")
+    assert unstyle(fail) == "  ✗ Gateway: missing uvicorn" and "\x1b[31m" in fail
     assert unstyle(cli._line("info", "Python 3.13", "(/usr/bin/python)", indent=0)) == (
         "· Python 3.13  (/usr/bin/python)")
-    assert unstyle(cli._headline("ready", "everything is ready.")) == (
-        f"✨ pii-airlock {cli.__version__}: everything is ready.")
+    assert "\x1b[2m" in cli._line("absent", "Not hooked", "GitHub Copilot")  # dimmed
+    # The mark stays bold: no "normal intensity" reset after it.
+    assert "\x1b[22m" not in cli._line("ok", "Settings", "/x")
+    assert unstyle(cli._headline("ready", "Everything is ready.")) == "✨ Everything is ready."

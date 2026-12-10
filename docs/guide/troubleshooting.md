@@ -22,13 +22,14 @@ Close the terminal and open a new one.
 
 ### Names are no longer caught after an upgrade, or every tool call asks
 
-Run `pii-airlock doctor`. If `model load` fails on Python 3.15, spaCy cannot run there yet:
+Run `pii-airlock doctor`. If a model under **Models** fails to load on Python 3.15, spaCy cannot run
+there yet:
 
 ```bash
 pipx reinstall --python python3.14 pii-airlock
 ```
 
-If `installed models` fails, run `pii-airlock download-models`.
+If a model shows `missing`, run `pii-airlock download-models`.
 
 ### `No module named spacy`
 

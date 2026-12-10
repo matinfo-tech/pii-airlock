@@ -106,8 +106,8 @@ def test_off_on_status(tmp_path, monkeypatch):
     assert "not a guarded project" in runner.invoke(app, ["status"]).output
     assert runner.invoke(app, ["off"]).exit_code == 1
     project.init_project(tmp_path)
-    assert "guarding" in runner.invoke(app, ["status"]).output
+    assert "Guarding" in runner.invoke(app, ["status"]).output
     assert "Paused" in runner.invoke(app, ["off"]).output
-    assert "paused in" in runner.invoke(app, ["status"]).output
+    assert "Paused in" in runner.invoke(app, ["status"]).output
     assert (tmp_path / ".pii-airlock" / "config.yaml").is_file()  # policy kept
     assert "again" in runner.invoke(app, ["on"]).output

@@ -42,7 +42,9 @@ To add GLiNER, use that virtualenv's own `pip`:
 afterwards. Models from `pii-airlock download-models` are stored outside it and are kept.
 :::
 
-Update and remove: `brew upgrade pii-airlock` and `brew uninstall pii-airlock`.
+Update and remove: `pii-airlock update` and `pii-airlock uninstall`, which run or show
+`brew upgrade pii-airlock` and `brew uninstall pii-airlock`. A new release can reach the tap a
+little after PyPI: if `update` sees it but `brew upgrade` does not yet, try again later.
 
 ## pip
 

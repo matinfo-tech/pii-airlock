@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import subprocess
 import sys
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -311,41 +313,63 @@ def download_models(
     typer.echo("Done.", err=True)
 
 
-# Human-facing report lines (init, status, doctor, download-models). Colour is dropped
-# automatically when the output is not a terminal.
-# state -> (mark, colour of the mark and of a problem's detail)
+# Human-facing report lines (init, status, doctor, update, uninstall, download-models).
+# Colour is dropped automatically when the output is not a terminal.
+# state -> (mark, colour of the mark)
 _MARKS = {
     "ok": ("✓", "green"),
     "fail": ("✗", "red"),
     "warn": ("!", "yellow"),
     "info": ("·", "yellow"),
+    "absent": ("·", "yellow"),
     "ready": ("✨", "green"),
 }
 
 
 def _line(state: str, name: str, detail: str = "", indent: int = 2) -> str:
-    """Coloured mark, bold name, then the detail (dimmed unless it reports a problem)."""
+    """One report line: coloured mark, then the name and its detail.
+
+    ok: bold name, yellow detail · fail: red detail · warn: all bright yellow ·
+    info: all yellow · absent (not found, not used): all dimmed. A detail in
+    parentheses (a path, a note) is dimmed; an "ok" detail is dropped.
+    """
     mark, colour = _MARKS[state]
-    line = " " * indent + typer.style(mark, fg=colour, bold=True) + " "
-    line += typer.style(name, bold=True)
-    if detail and detail != "ok":
-        sep = "  " if detail.startswith("(") else ": "
-        line += (typer.style(f"{sep}{detail}", fg=colour) if state in ("fail", "warn")
-                 else typer.style(f"{sep}{detail}", dim=True))
-    return line
+    # Only the one wanted: click turns dim=False into "normal intensity", which drops bold.
+    weight = {"dim": True} if state == "absent" else {"bold": True}
+    line = " " * indent + typer.style(mark, fg=colour, **weight) + " "
+    text_style: dict = {
+        "ok": {"bold": True},
+        "fail": {"bold": True},
+        "warn": {"fg": "bright_yellow"},
+        "info": {"fg": "yellow"},
+        "absent": {"fg": "yellow", "dim": True},
+    }[state]
+    line += typer.style(name, **text_style)
+    if not detail or detail == "ok":
+        return line
+    if detail.startswith("("):
+        return line + typer.style(f"  {detail}", fg="yellow", dim=True)
+    detail_style = {"ok": {"fg": "yellow"}, "fail": {"fg": "red"}}.get(state, text_style)
+    return line + typer.style(f": {detail}", **detail_style)
 
 
-def _headline(state: str, text: str, name: str | None = None) -> str:
-    """Top line of a report: mark, `pii-airlock <version>`, then the verdict in colour."""
+def _headline(state: str, text: str) -> str:
+    """Top line of a report: the mark, then the verdict in bold colour."""
     mark, colour = _MARKS[state]
-    return (typer.style(f"{mark} ", fg=colour, bold=True)
-            + typer.style(name or f"pii-airlock {__version__}", bold=True)
-            + typer.style(f": {text}", fg=colour, bold=True))
+    return typer.style(f"{mark} {text}", fg=colour, bold=True)
 
 
 def _heading(text: str, detail: str = "") -> str:
-    return typer.style(f"{text}:", bold=True) + (typer.style(f"  {detail}", dim=True)
+    return typer.style(f"{text}:", bold=True) + (typer.style(f"  {detail}", fg="yellow", dim=True)
                                                  if detail else "")
+
+
+def _version_line() -> str:
+    """`✓ pii-airlock 0.9.2  (Homebrew, /opt/homebrew/Cellar/...)`."""
+    from .install_info import detect
+
+    install = detect()
+    return _line("ok", f"pii-airlock {__version__}", f"({install.label}, {install.location})")
 
 
 @app.command()
@@ -407,10 +431,10 @@ def init(
 
     typer.echo("", err=True)
     if not ok:
-        typer.echo(_headline("fail", "almost there. Fix the ✗ lines, then run "
+        typer.echo(_headline("fail", "Almost there. Fix the ✗ lines, then run "
                              "`pii-airlock status`."), err=True)
         raise typer.Exit(code=1)
-    typer.echo(_headline("ready", "done. `pii-airlock status` shows the setup; "
+    typer.echo(_headline("ready", "Done. `pii-airlock status` shows the setup; "
                          "`pii-airlock off` pauses it here."), err=True)
 
 
@@ -435,9 +459,26 @@ def _ensure_hooks() -> list[tuple[str, str, str]]:
         lines.append(("ok", "GitHub Copilot",
                       f"hook {'installed' if changed else 'present'} in {path}"))
     if not lines:
-        lines.append(("info", "No Claude Code or Copilot found",
+        lines.append(("absent", "No Claude Code or Copilot found",
                       "hooks not installed. Use the gateway, or rerun `pii-airlock init` "
                       "after installing one."))
+    return lines
+
+
+def _hook_lines() -> list[tuple[str, str, str]]:
+    """Which agents have pii-airlock hooks, as (state, name, detail) report lines."""
+    from . import hookinstall as hi
+
+    claude = (["plugin"] if hi.claude_plugin_enabled() else []) + [
+        f"hooks ({scope})" for scope in ("user", "project") if hi.claude_hook_installed(scope)]
+    copilot = [f"hook ({scope})" for scope in ("user", "project")
+               if hi.copilot_hook_installed(scope)]
+    lines = [("ok", agent, ", ".join(found))
+             for agent, found in (("Claude Code", claude), ("GitHub Copilot", copilot)) if found]
+    missing = [agent for agent, found in (("Claude Code", claude), ("GitHub Copilot", copilot))
+               if not found]
+    if missing:
+        lines.append(("absent", "Not hooked", ", ".join(missing)))
     return lines
 
 
@@ -474,36 +515,27 @@ def on() -> None:
 @app.command()
 def status() -> None:
     """Is this directory guarded, by which hooks, with which policy."""
-    from . import hookinstall as hi
     from .project import config_path, find_project, is_paused, maps_dir
 
     config = _build_config(None, None)
     root = find_project()
     if root is not None and is_paused(root):
-        typer.echo(_headline("warn", f"paused in {root}  (`pii-airlock on` resumes)"))
+        typer.echo(_headline("warn", f"Paused in {root}  (`pii-airlock on` resumes)"))
     elif root is not None:
-        typer.echo(_headline("ok", f"guarding {root}"))
+        typer.echo(_headline("ok", f"Guarding {root}"))
     elif config.activation == "always":
-        typer.echo(_headline("ok", "guarding every directory (activation: always)"))
+        typer.echo(_headline("ok", "Guarding every directory (activation: always)"))
     else:
-        typer.echo(_headline("info", "off, not a guarded project "
+        typer.echo(_headline("info", "Off: not a guarded project "
                              "(`pii-airlock init` guards it)"))
 
     typer.echo("\n" + _heading("Hooks"))
-    hooks = []
-    if hi.claude_plugin_enabled():
-        hooks.append("Claude Code plugin")
-    for scope in ("user", "project"):
-        if hi.claude_hook_installed(scope):
-            hooks.append(f"Claude Code ({scope})")
-        if hi.copilot_hook_installed(scope):
-            hooks.append(f"Copilot ({scope})")
-    for hook in hooks:
-        typer.echo(_line("ok", hook))
-    if not hooks:
-        typer.echo(_line("warn", "None", "`pii-airlock init` installs them"))
-    daemon = _daemon_status(config)
-    typer.echo(_line("ok" if daemon.startswith("running") else "info", "Hook daemon", daemon))
+    hooks = _hook_lines()
+    if all(state == "absent" for state, _, _ in hooks):
+        hooks = [("warn", "None", "`pii-airlock init` installs them")]
+    for state, name, detail in hooks:
+        typer.echo(_line(state, name, detail))
+    typer.echo(_daemon_line(config))
 
     typer.echo("\n" + _heading("Policy", str(config_path(root)) if root is not None else ""))
     if root is not None:
@@ -530,65 +562,241 @@ def status() -> None:
 @app.command()
 def doctor() -> None:
     """Health checks for a local pii-airlock installation."""
-    config = _build_config(None, None)
-    from . import models as store
+    from .config import USER_FILE
 
-    fragile: list[str] = []
-    broken: list[str] = []
-    if config.ner_backend == "gliner":
-        models = [f"{config.gliner_model} (GLiNER)"]
-        missing_models = ([] if importlib.util.find_spec("gliner")
-                          else ["gliner package: pip install 'pii-airlock[gliner]'"])
-    else:
-        models = _configured_models(config)
-        missing_models = [m for m in models if not _model_installed(m)]
-        # Loads now, but lives inside the app's environment: a reinstall drops it.
-        fragile = [store.substitute(m) or m for m in models
-                   if m not in missing_models and store.in_environment_only(m)]
-        # Importable is not enough: spaCy can fail on load (e.g. on a too-new Python).
-        broken = [problem for m in models if m not in missing_models
-                  for problem in [_model_problem(m)] if problem]
+    config = _build_config(None, None)
     missing_deps = _missing_proxy_deps()
     m = Mapping()
     mapping_ok = m.restore(m.token_for("PERSON", "A")) == "A"
 
-    # (name, state, detail): "fail" breaks the install and sets the exit code; "info" is
+    # (state, name, detail): "fail" breaks the install and sets the exit code; "info" is
     # worth knowing but works.
-    checks: list[tuple[str, str, str]] = [
-        (f"Python {sys.version.split()[0]}", "ok", f"({sys.executable})"),
-        ("gateway deps", "fail" if missing_deps else "ok",
-         f"missing: {', '.join(missing_deps)} (reinstall pii-airlock)" if missing_deps else "ok"),
-        ("configured models", "ok" if models else "fail", ", ".join(models) or "none"),
-        ("installed models", "fail" if missing_models else "ok",
-         f"missing: {', '.join(missing_models)} (run `pii-airlock download-models`)"
-         if missing_models else "ok"),
-        ("model load", "fail" if broken else "ok", broken[0] if broken else "ok"),
-        ("mapping roundtrip", "ok" if mapping_ok else "fail", "ok"),
-        ("hook daemon", "ok", _daemon_status(config)),
+    setup: list[tuple[str, str, str]] = [
+        ("ok", f"Python {sys.version.split()[0]}", f"({sys.executable})"),
+        ("ok", "Settings", str(USER_FILE)) if USER_FILE.is_file()
+        else ("info", "Settings", f"defaults (no {USER_FILE})"),
+        ("fail", "Gateway", f"missing {', '.join(missing_deps)} (reinstall pii-airlock)")
+        if missing_deps else ("ok", "Gateway", "ready"),
+        ("ok", "Mapping self-test", "") if mapping_ok
+        else ("fail", "Mapping self-test", "failed (reinstall; report a bug if it persists)"),
     ]
-    stand_ins = [f"{m} -> {store.substitute(m)}" for m in models
-                 if config.ner_backend != "gliner" and store.substitute(m)]
-    if stand_ins:
-        checks.insert(5, ("model stand-in", "info",
-                          f"{', '.join(stand_ins)} (installed size used; "
-                          "`pii-airlock download-models` gets the configured one)"))
-    if fragile:
-        checks.insert(5, ("model location", "info",
-                          f"{', '.join(fragile)} only inside the app's environment, which a "
-                          "reinstall replaces: `pii-airlock download-models` keeps a copy "
-                          f"in {store.home()}"))
+    models_title, models = _model_lines(config)
+    hooks = _hook_lines()
 
-    failures = sum(state == "fail" for _, state, _ in checks)
+    failures = sum(state == "fail" for state, _, _ in setup + models)
     if failures:
         plural = "s" if failures > 1 else ""
         typer.echo(_headline("fail", f"{failures} problem{plural} to fix."), err=True)
     else:
-        typer.echo(_headline("ready", "everything is ready."), err=True)
-    typer.echo("", err=True)
-    for name, state, detail in checks:
+        typer.echo(_headline("ready", "Everything is ready."), err=True)
+    typer.echo("\n" + _version_line(), err=True)
+    for state, name, detail in setup:
         typer.echo(_line(state, name, detail), err=True)
+    typer.echo("\n" + _heading("Models", models_title), err=True)
+    for state, name, detail in models:
+        typer.echo(_line(state, name, detail), err=True)
+    typer.echo("\n" + _heading("Hooks"), err=True)
+    for state, name, detail in hooks:
+        typer.echo(_line(state, name, detail), err=True)
+    typer.echo(_daemon_line(config), err=True)
 
     if failures:
+        raise typer.Exit(code=1)
+
+
+def _model_lines(config) -> tuple[str, list[tuple[str, str, str]]]:
+    """(section detail, one (state, name, detail) line per configured model) for `doctor`."""
+    from . import models as store
+
+    if config.ner_backend == "gliner":
+        if importlib.util.find_spec("gliner"):
+            return "GLiNER", [("ok", config.gliner_model, "")]
+        return "GLiNER", [("fail", config.gliner_model,
+                           "needs the gliner package: pip install 'pii-airlock[gliner]'")]
+
+    names = _configured_models(config)
+    if not names:
+        return "spaCy", [("fail", "No model configured", "set `models` in the settings")]
+    lines = []
+    for model in names:
+        if not _model_installed(model):
+            lines.append(("fail", model, "missing (run `pii-airlock download-models`)"))
+            continue
+        # Importable is not enough: spaCy can fail on load (e.g. on a too-new Python).
+        problem = _model_problem(model)
+        if problem:
+            lines.append(("fail", model, problem))
+            continue
+        notes = []
+        loaded = store.substitute(model)
+        if loaded:
+            notes.append(f"stand-in {loaded} is used (the size installed); "
+                         "`pii-airlock download-models` gets the configured one")
+        # Loads now, but lives inside the app's environment: a reinstall drops it.
+        if store.in_environment_only(model):
+            notes.append(f"{loaded or model} is only inside the app's environment, which a "
+                         "reinstall replaces; `pii-airlock download-models` keeps a copy "
+                         f"in {store.home()}")
+        lines.append(("info", model, "; ".join(notes)) if notes else ("ok", model, ""))
+    return f"spaCy, {store.home()}", lines
+
+
+def _can_ask() -> bool:
+    return sys.stdin.isatty()
+
+
+@app.command()
+def update(
+    check: bool = typer.Option(False, "--check", help="Only report whether a new version exists."),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Upgrade without asking."),
+) -> None:
+    """Check for a new version and upgrade with the tool that installed pii-airlock."""
+    from . import daemon
+    from .install_info import command_text, detect, is_newer, latest_version
+
+    install = detect()
+    latest = latest_version()
+    newer = latest is not None and is_newer(latest, __version__)
+    if latest is None:
+        typer.echo(_headline("warn", "Could not reach PyPI to check for a new version."))
+    elif newer:
+        typer.echo(_headline("warn", f"Update available: {__version__} → {latest}"))
+    else:
+        typer.echo(_headline("ready", "pii-airlock is up to date."))
+    typer.echo("\n" + _version_line())
+    if latest is not None:
+        typer.echo(_line("info" if newer else "ok", "Latest release", latest))
+
+    if latest is not None and not newer:
+        return
+    if install.upgrade is None:
+        typer.echo(_line("info", "Development checkout",
+                         "update with `git pull`, then `pip install -e .`"))
+        return
+    command = command_text(install.upgrade)
+    # Windows cannot replace the running pii-airlock.exe: the user runs it after we exit.
+    if check or os.name == "nt" or not (yes or _can_ask()):
+        typer.echo(_line("info", "Update with", f"`{command}`"))
+        if latest is None:
+            raise typer.Exit(code=1)
+        return
+    if not yes and not typer.confirm(f"\nRun `{command}` now?", default=True):
+        return
+
+    typer.echo(typer.style(f"\n$ {command}", dim=True))
+    try:
+        code = subprocess.call(install.upgrade)
+    except OSError as exc:
+        typer.echo(_line("fail", "Update", f"cannot run `{install.upgrade[0]}`: {exc}", indent=0))
+        raise typer.Exit(code=1) from None
+    if code != 0:
+        typer.echo("\n" + _headline("fail", f"`{command}` failed (exit {code})."))
+        raise typer.Exit(code=code)
+    daemon.call({"op": "stop"}, timeout=2.0)  # the next hook call starts the new version
+    typer.echo("\n" + _headline("ready", "Updated. `pii-airlock doctor` checks the new version."))
+
+
+def _owned_path(path: Path) -> Path:
+    """The folder pii-airlock owns around `path` (named pii-airlock), else `path` itself."""
+    return path.parent if path.parent.name == "pii-airlock" else path
+
+
+def _remove_path(path: Path) -> None:
+    import shutil
+
+    if path.is_dir():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
+@app.command()
+def uninstall(
+    purge: bool = typer.Option(
+        False, "--purge",
+        help="Also delete the downloaded models, the key, saved mappings and your settings."),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Do not ask for confirmation."),
+) -> None:
+    """Remove pii-airlock's hooks (and with --purge its data), then say how to remove the program.
+
+    Project folders (.pii-airlock/ in each repo) are left alone.
+    """
+    from . import daemon
+    from . import hookinstall as hi
+    from . import models as store
+    from .config import USER_FILE
+    from .install_info import command_text, detect
+    from .mapping_store import default_state_dir
+
+    # (name, path or detail, remove action), in order: hooks, daemon, then its files.
+    steps: list[tuple[str, str, Callable[[], object]]] = []
+    unreadable = ""
+    try:
+        claude_path, claude_events = hi.uninstall("user", dry_run=True)
+    except (OSError, ValueError) as exc:  # never rewrite a file we cannot parse
+        claude_path, claude_events = hi.settings_path("user"), []
+        unreadable = f"cannot read {claude_path} ({exc}): fix it, then run this again"
+    if claude_events:
+        steps.append(("Claude Code hooks", str(claude_path), lambda: hi.uninstall("user")))
+    if hi.copilot_hook_installed("user"):
+        steps.append(("GitHub Copilot hook", str(hi.copilot_hook_path("user")),
+                      lambda: hi.uninstall_copilot("user")))
+    if daemon.call({"op": "ping"}, timeout=2.0) is not None:
+        steps.append(("Hook daemon", "stop it", lambda: daemon.call({"op": "stop"}, timeout=2.0)))
+
+    data: list[tuple[str, Path]] = []
+    for name, path in (("Models", store.home().parent),
+                       ("Key, mappings and trust", default_state_dir()),
+                       ("Daemon files", daemon.runtime_dir()),  # often the same folder
+                       ("Settings", _owned_path(USER_FILE))):
+        if path.exists() and path not in [known for _, known in data]:
+            data.append((name, path))
+    if purge:
+        steps += [(name, str(path), lambda p=path: _remove_path(p)) for name, path in data]
+
+    plugin = hi.claude_plugin_enabled()
+    install = detect()
+    if steps:
+        typer.echo(_heading("To remove"))
+        for name, where, _ in steps:
+            typer.echo(_line("info", name, where))
+        if purge and data:
+            typer.echo(_line("warn", "Without the key, mappings saved in your projects can no "
+                             "longer be restored"))
+    typer.echo(("\n" if steps else "") + _heading("Kept"))
+    if data and not purge:
+        typer.echo(_line("absent", "Models, key, mappings and settings", "`--purge` deletes them"))
+    typer.echo(_line("absent", "Project folders",
+                     "(each repo's .pii-airlock/ and project hooks: delete them there)"))
+    if unreadable:
+        typer.echo(_line("warn", "Claude Code hooks", unreadable))
+
+    if steps and not yes:
+        if not _can_ask():
+            typer.echo("\nNothing removed: run `pii-airlock uninstall --yes` to confirm.")
+            raise typer.Exit(code=1)
+        if not typer.confirm("\nRemove these?", default=False):
+            typer.echo("Nothing removed.")
+            return
+
+    failed = False
+    if steps:
+        typer.echo("")
+    for name, where, remove in steps:
+        try:
+            remove()
+        except (OSError, ValueError) as exc:
+            failed = True
+            typer.echo(_line("fail", name, f"{where}: {exc}"))
+            continue
+        typer.echo(_line("ok", name, "stopped" if name == "Hook daemon" else f"removed ({where})"))
+
+    typer.echo("\n" + _heading("Last step, remove the program"))
+    if plugin:  # its hooks call pii-airlock: remove it before the program
+        typer.echo("  /plugin uninstall pii-airlock@pii-airlock  "
+                   + typer.style("(in Claude Code)", fg="yellow", dim=True))
+    typer.echo(f"  {command_text(install.remove)}")
+    if failed or unreadable:
         raise typer.Exit(code=1)
 
 
@@ -805,6 +1013,13 @@ def _daemon_status(config) -> str:
     if reply is not None:
         return f"running (pid {reply.get('pid')}, {daemon.transport()} {daemon.endpoint()})"
     return "not running (starts on the next hook call)"
+
+
+def _daemon_line(config) -> str:
+    daemon = _daemon_status(config)
+    if daemon.startswith("running"):
+        return _line("ok", "Hook daemon", daemon)
+    return _line("absent", "Hook daemon", daemon)
 
 
 @daemon_app.command("start")
