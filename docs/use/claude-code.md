@@ -136,8 +136,13 @@ The gateway hides personal data in tool output too and restores it in the comman
 
 ## Why does the first prompt feel slow?
 
-The name-spotting models take a few seconds to load. pii-airlock starts a small background helper on the first
-call that keeps them loaded, so later checks take about 60 milliseconds. It stops after 30 idle minutes.
+The name-spotting models take about 2 seconds to load. pii-airlock starts a small background helper that keeps
+them loaded: when a Claude Code session starts, so it is ready by the time you send your first prompt, and again
+on any call that finds it stopped. With the helper up, a prompt of a few lines is checked in about 0.1 second. It
+stops after 30 idle minutes.
+
+Long texts take longer: about 1 second for 20 KB, 2.5 seconds for 200 KB and about a minute for 2 MB
+(`hook_max_file_bytes`, default 2 MB, is the largest file a Read may pass).
 
 ```bash
 pii-airlock daemon status   # also shown by `pii-airlock status`

@@ -165,11 +165,13 @@ class _CountingAnalyzer:
 
         self.calls: list[str] = []
         self.batches: list[list[str]] = []
+        self.batch_sizes: list[int] = []
         if batched:
             self.nlp_engine = SimpleNamespace(process_batch=self._process_batch)
 
     def _process_batch(self, texts, language, batch_size):
         self.batches.append(list(texts))
+        self.batch_sizes.append(batch_size)
         return ((t, f"artifacts:{t}") for t in texts)
 
     def analyze(self, text, language, entities, nlp_artifacts=None):
@@ -190,6 +192,16 @@ def _caching_engine(analyzer, languages=("en",), **config):
     eng = ScrubEngine(Config(languages=list(languages), builtin_recognizers=False, **config))
     eng.__dict__["_analyzer"] = analyzer
     return eng
+
+
+def test_prime_batches_large_texts_a_few_at_a_time():
+    """spaCy pads a batch to its longest text: large chunks go in small batches."""
+    analyzer = _CountingAnalyzer()
+    eng = _caching_engine(analyzer)
+    eng.prime(["Hi Jean", "Bye Jean"])
+    eng.prime(["a" * 50_000, "b" * 50_000, "c" * 50_000])
+    eng.prime(["d" * 150_000, "e" * 10])
+    assert analyzer.batch_sizes == [32, 2, 1]
 
 
 def test_repeated_text_is_analyzed_once():
@@ -409,3 +421,24 @@ def test_a_name_only_inside_a_file_name_is_found(monkeypatch):
                              builtin_recognizers=False, code_aware=False))
     monkeypatch.setattr(off, "_model_findings", model)
     assert off.detect(text) == []
+
+
+def test_the_file_name_pass_reads_only_the_lines_with_file_names(monkeypatch):
+    """A long text is not read a second time: only its lines that hold a file name."""
+    from pii_scrub.config import Config
+    from pii_scrub.engine import ScrubEngine
+
+    text = "Build log line one.\nmore output here\nAttached: Jean_Dupont_CV.pdf\nDone."
+    seen = []
+
+    def model(t, lang):
+        seen.append(t)
+        i = t.find("Jean Dupont")
+        return [("PERSON", i, i + len("Jean Dupont"), 0.85)] if i >= 0 else []
+
+    engine = ScrubEngine(Config(languages=["en"], models={"en": "en_x"},
+                                builtin_recognizers=False))
+    monkeypatch.setattr(engine, "_model_findings", model)
+    found = [text[d.start:d.end] for d in engine.detect(text)]
+    assert found == ["Jean_Dupont"]
+    assert seen == [text, "Attached: Jean Dupont CV.pdf"]

@@ -41,8 +41,10 @@ _TOOL_FIELDS: dict[str, tuple[str, ...]] = {
     "WebSearch": ("query",),
 }
 
-# Chunk size for scanning file contents (spaCy refuses texts over ~1M chars).
-_CHUNK_CHARS = 100_000
+# Chunk size for scanning file contents. spaCy refuses texts over ~1M chars, and Presidio's
+# context step grows with the square of a chunk: 50,000 is 15-20% faster than 100,000 with
+# the same findings; 20,000 starts to lose names (measured with scripts/bench.py).
+_CHUNK_CHARS = 50_000
 
 
 class _ScanError(Exception):
@@ -427,6 +429,11 @@ def run_session_start() -> None:
     config, _ = _load_config(event)
     if not is_active(event.get("cwd"), config.activation):
         return
+    if config.hook_daemon == "auto":
+        # The daemon loads the models while the user types the first prompt, so that
+        # prompt does not wait about 2 s for them. A daemon already running stays.
+        with contextlib.suppress(OSError):
+            daemon.spawn(event.get("cwd") or None)
     root = find_project(event.get("cwd"))
     where = f" (policy: {root}/.pii-airlock/config.yaml)" if root else ""
     sys.stdout.write(_SESSION_RULES.replace("by pii-airlock:", f"by pii-airlock{where}:", 1) + "\n")

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Long texts are checked much faster and with far less memory: 200 KB in 2.4 seconds instead
+  of 11, and a 2 MB file in about 70 seconds and 1.7 GB instead of 3 minutes and 13 GB. With the
+  daemon, a 2 MB file no longer runs past its 120-second wait and gets checked a second time in
+  the hook (5.4 minutes before). Detection is unchanged (same results on the quality corpora).
+  Measured with the new `scripts/bench.py`.
+- The background helper (hook daemon) now starts when a Claude Code session starts, so the first
+  prompt no longer waits about 2 seconds for the models to load.
+
 ## [0.10.0] - 2026-12-10
 
 Upgrading is recommended: this release fixes cases where personal data and secrets left the

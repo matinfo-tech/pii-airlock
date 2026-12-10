@@ -342,3 +342,16 @@ def test_names_in_view_keep_only_full_names_inside_the_file_name():
     found = names_in_view(view, 0, len(view), tokens)
     # Not the prose name (no token there), not "CV", not a run with a tool name in it.
     assert [text[s:e] for s, e in found] == ["Jean_Dupont"]
+
+
+def test_token_lines_group_the_file_names_of_each_line():
+    from pii_scrub.structure import token_lines, underscored_view
+
+    text = "Jean_Dupont_CV.pdf\nnothing here\nsee Anna_Schmidt.docx and Tom_Becker.txt"
+    view, tokens = underscored_view(text)
+    lines = token_lines(view, tokens)
+    assert [(text[a:b], [text[s:e] for s, e in inside]) for a, b, inside in lines] == [
+        ("Jean_Dupont_CV.pdf", ["Jean_Dupont_CV.pdf"]),
+        ("see Anna_Schmidt.docx and Tom_Becker.txt", ["Anna_Schmidt.docx", "Tom_Becker.txt"]),
+    ]
+    assert token_lines("", []) == []
