@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Any 10-digit number that passed the UK NHS checksum, one in 11 (timestamps, order numbers),
+  was replaced as `UK_NHS`, and also reported as a phone number. `UK_NHS` now needs a keyword
+  such as `NHS number` or `nhs_number`, like the other national IDs. On the developer corpus, extra
+  detections went from 2.3 to 1.3 per 1,000 words.
 - The gateway refused normal requests as unreadable files: a long text with no spaces (a
   tab-separated table, a list with one item per line), and every Gemini conversation that sends
   back a `thoughtSignature`. The table is now cleaned as text, and the signature is passed on

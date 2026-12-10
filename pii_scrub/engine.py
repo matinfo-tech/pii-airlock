@@ -53,7 +53,7 @@ class Detection:
 _LONG_IDS = frozenset({
     "IBAN_CODE", "CREDIT_CARD", "FR_NIR", "FR_SIRET", "FR_SIREN", "CH_AHV",
     "DE_TAX_ID", "DE_TAX_NUMBER", "IT_VAT_CODE", "IT_FISCAL_CODE",
-    "ES_NIF", "ES_NIE",
+    "ES_NIF", "ES_NIE", "UK_NHS",
 })
 
 
@@ -736,10 +736,11 @@ def _build_registry(languages: list[str], nlp_engine):
 
     registry = RecognizerRegistry(supported_languages=languages)
     registry.load_predefined_recognizers(languages=languages, nlp_engine=nlp_engine)
-    # Its bare 11-digit pattern fires on German and Italian phone numbers; our own
-    # rule requires the IT prefix or a "Partita IVA" keyword (recognizers.py).
+    # Replaced by our own rules, which require a keyword (recognizers.py): the bare
+    # 11-digit IT_VAT_CODE fires on German and Italian phone numbers, and a bare
+    # 10-digit number passes the UK_NHS checksum 1 time in 11 (timestamps, ids).
     for recognizer in list(registry.recognizers):
-        if "IT_VAT_CODE" in recognizer.supported_entities:
+        if {"IT_VAT_CODE", "UK_NHS"} & set(recognizer.supported_entities):
             registry.remove_recognizer(recognizer.name)
     have_cc = {
         r.supported_language for r in registry.recognizers

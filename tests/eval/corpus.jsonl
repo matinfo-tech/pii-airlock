@@ -108,3 +108,4 @@
 {"id": "de-request-with-name", "lang": "de", "text": "Bitte prüfen Sie das Budget für das nächste Quartal. Die Unterlagen schickt Ihnen Petra Schneider bis Freitag.", "pii": [["PERSON", "Petra Schneider"]]}
 {"id": "en-name-only-in-file-name", "lang": "en", "text": "Please review the attachments: Maria_Rossi.docx and Release_Notes_2024.pdf before Friday.", "pii": [["PERSON", "Maria_Rossi"]]}
 {"id":"en-phone-overlap","lang":"en","text":"Call me on +39 943 476 5919 tomorrow, it is my mobile.","pii":[["PHONE_NUMBER","+39 943 476 5919"]]}
+{"id":"en-nhs-number","lang":"en","text":"Her NHS number is 943 476 5919, please update the referral letter.","pii":[["UK_NHS","943 476 5919"]]}

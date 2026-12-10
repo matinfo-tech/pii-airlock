@@ -73,6 +73,15 @@ def _valid_dni(match: str) -> bool:
     return number.isdigit() and len(number) == 8 and _DNI_LETTERS[int(number) % 23] == raw[-1]
 
 
+def _valid_nhs(match: str) -> bool:
+    """UK NHS number: weights 10..2 on the first 9 digits, mod 11 (10 is never issued)."""
+    d = [int(c) for c in _digits(match)]
+    if len(d) != 10:
+        return False
+    check = 11 - sum(w * x for w, x in zip(range(10, 1, -1), d[:9], strict=True)) % 11
+    return check % 11 == d[9]
+
+
 def _valid_luhn(match: str) -> bool:
     return _luhn(_digits(match))
 
@@ -141,6 +150,13 @@ RULES: tuple[Rule, ...] = (
          _rx(r"(?<![\w+])(?:\+41 ?(?:\(0\) ?)?|0041 ?|0)[1-9]\d[ .\-]?\d{3}"
              r"[ .\-]?\d{2}[ .\-]?\d{2}(?![\w])"),
          score=0.8),
+    # --- United Kingdom ------------------------------------------------------
+    # A bare 10-digit number passes the checksum 1 time in 11 (timestamps, ids):
+    # require the keyword. Letters around it, not \b: "nhs_number" is a JSON key.
+    Rule("UK_NHS",
+         _rx(r"(?<![a-z])(?:NHS|National Health Service)(?![a-z])[^\d\n]{0,25}?"
+             r"(\d{3}[ \-]?\d{3}[ \-]?\d{4})(?![\w])", re.I),
+         validate=_valid_nhs, group=1),
     # --- Spain -------------------------------------------------------------
     # The check letter makes a random 8-digit+letter string pass 1 time in 23.
     Rule("ES_NIF", _rx(r"(?<![\w.\-])\d{2}\.?\d{3}\.?\d{3}[ \-]?[A-Za-z](?![\w])"),
