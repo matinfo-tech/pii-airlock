@@ -13,6 +13,7 @@ import re
 import unicodedata
 from typing import Any
 
+from ..numbers import scrub_numbers
 from .base import Handler, Scrubber, Tokenizer
 
 # Column headers that mark every cell of the column as PII (normalized:
@@ -102,7 +103,9 @@ class JsonHandler(Handler):
     def scrub(self, scrub: Scrubber, tokenize: Tokenizer | None = None) -> str:
         assert isinstance(self.raw, str)
         data = json.loads(self.raw)
-        return json.dumps(_walk(data, scrub), ensure_ascii=False, indent=2)
+        # Strings first, then numbers (phone, card) with their key as context.
+        data = scrub_numbers(_walk(data, scrub), scrub)
+        return json.dumps(data, ensure_ascii=False, indent=2)
 
 
 def _walk(obj: Any, scrub: Scrubber) -> Any:

@@ -43,6 +43,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Numbers in JSON were never checked: a phone or card number stored as a number
+  (`"phone": 33612345678`) left the machine in clear, from `scrub` on a `.json` file and from the
+  gateway in tool arguments and results. Whole numbers of 7 digits or more are now checked with
+  their key as context, all of a document in one pass; a personal one becomes a placeholder
+  string.
 - When two detections overlapped, only the better-scored one was replaced, and the rest of the
   other stayed in clear: a `deny_list` term inside a name gave `Jean <CLIENT_1>`, and a phone
   number gave `+39 <UK_NHS_1>`. Overlapping detections are now replaced as one span covering

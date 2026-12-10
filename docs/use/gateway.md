@@ -116,9 +116,9 @@ in [Settings](/reference/settings).
 ## What is not cleaned
 
 - **Every piece of text in a request is cleaned**, in any field, including ones the gateway has never seen
-  before: messages, system prompts, tool results and arguments, tool and schema descriptions, metadata,
-  `user`, stop sequences, citations, prompt variables, code-execution parts. A new provider feature
-  cannot slip past by being unknown.
+  before: messages, system prompts, tool results and arguments (their numbers too, such as a phone number
+  stored as a number), tool and schema descriptions, metadata, `user`, stop sequences, citations, prompt
+  variables, code-execution parts. A new provider feature cannot slip past by being unknown.
 - Text files sent inline as base64 (a `text/plain` document, a CSV part) are decoded, cleaned and re-encoded,
   also when no type is given. A long text with no spaces, such as a tab-separated table or a list, is cleaned
   as text: it counts as base64 only when it is one block that decodes.

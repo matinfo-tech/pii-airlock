@@ -40,8 +40,16 @@ def test_json_handler_walks_strings_only():
     raw = json.dumps({"name": "Jean", "age": 30, "tags": ["Jean", "x"]})
     out = json.loads(JsonHandler(raw).scrub(fake_scrub))
     assert out["name"] == "<PERSON_1>"
-    assert out["age"] == 30  # numbers untouched
+    assert out["age"] == 30  # a number with nothing personal stays a number
     assert out["tags"] == ["<PERSON_1>", "x"]
+
+
+def test_json_handler_scans_numbers_with_their_key():
+    from tests.test_numbers import fake_scrub as scrub
+
+    raw = json.dumps({"phone": 33612345678, "age": 30, "cards": [4111111111111111, 7]})
+    out = json.loads(JsonHandler(raw).scrub(scrub))
+    assert out == {"phone": "<PHONE_NUMBER_1>", "age": 30, "cards": ["<CREDIT_CARD_1>", 7]}
 
 
 def test_json_handler_scrubs_keys():
