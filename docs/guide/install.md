@@ -51,6 +51,13 @@ reports `model load` as failed, reinstall on 3.14: `pipx reinstall --python pyth
 downloaded models are kept.
 :::
 
+::: tip Intel Mac
+Apple Silicon Macs need nothing more. On an Intel Mac, install a compiler first:
+`xcode-select --install`, then `brew install openssl@3 rust`. pii-airlock encrypts its mappings with
+`cryptography`, which no longer ships ready-made files for Intel Macs, so pip builds it on your machine
+(a few minutes, once). See [Troubleshooting](/guide/troubleshooting#the-install-fails-on-an-intel-mac).
+:::
+
 ## Download the language models
 
 pii-airlock needs language models to recognise names. They are not bundled.
