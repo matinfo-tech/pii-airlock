@@ -102,10 +102,19 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
-          cache: pip
-          cache-dependency-path: pyproject.toml
+      # pip's cache keyed on the Python minor version, not on the patch release the runner
+      # happens to have (setup-python's own cache key): cryptography ships no Intel macOS
+      # wheel since 49.0, so macOS builds it from source, and that wheel is reused across
+      # patch releases and, through restore-keys, across pyproject.toml changes.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pip-cache
+          key: pip-${{ runner.os }}-${{ runner.arch }}-py${{ matrix.python-version }}-${{ hashFiles('pyproject.toml') }}
+          restore-keys: pip-${{ runner.os }}-${{ runner.arch }}-py${{ matrix.python-version }}-
       - name: Install (with dev extras)
         run: pip install -e ".[dev]"
+        env:
+          PIP_CACHE_DIR: ${{ runner.temp }}/pip-cache
       - name: Test
         # Unit tests stub out Presidio/spaCy, so no model download is needed.
         # The proxy tests exercise the real ASGI stack with a mocked upstream.
