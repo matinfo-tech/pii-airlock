@@ -20,6 +20,12 @@ bundled defaults → ~/.config/pii-airlock/config.yaml (you, every project)
   → <project>/.pii-airlock/config.yaml (this project) → command-line options
 ```
 
+A mistake in a settings file is reported, never ignored: an unknown setting (with the closest valid name), a value
+that is not one of the choices, or a wrong type. The message gives the file and the line, for example
+`config.yaml:3: deny_lst: unknown setting. Did you mean deny_list?`. Until it is fixed, the hooks treat every
+check as failed and ask or block, and `pii-airlock doctor` shows the problem. A single word works where a list is
+expected (`languages: en`), and `off` needs no quotes (`hook_daemon: off`).
+
 ## Where it is active
 
 | Setting | Default | Meaning |
@@ -40,7 +46,8 @@ bundled defaults → ~/.config/pii-airlock/config.yaml (you, every project)
 | `path_usernames` | `tokenize` | A person's name found in the request is also replaced in paths and file names (`/home/dupont/`). `keep` leaves them. |
 | `code_aware` | `true` | Drop names the model finds inside paths, links, identifiers and versions. See [Developer content](/reference/detected-types#developer-content). |
 | `ner_backend` | `spacy` | `spacy` or `gliner` |
-| `allow_list` | `[]` | Terms never treated as personal |
+| `gliner_model` | `urchade/gliner_multi_pii-v1` | The GLiNER model, when `ner_backend: gliner` |
+| `allow_list` | the tool's own names (`pii-airlock`, `Presidio`, `spaCy`, `Claude Code`...) | Terms never treated as personal. Yours are added to these. |
 | `deny_list` | `{}` | Terms always sensitive, grouped by label |
 | `custom_patterns` | `[]` | Your own regular expressions |
 | `entity_actions` | `{}` | Per type: `tokenize`, `redact`, `allow`, `block` |

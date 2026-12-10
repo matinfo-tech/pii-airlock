@@ -14,6 +14,7 @@ overridden.
 
 from __future__ import annotations
 
+import difflib
 import os
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -21,7 +22,7 @@ from typing import Any
 
 import yaml
 
-from .policy import normalize_deny, read_policy
+from .policy import PolicyError, normalize_deny, read_policy
 from .project import config_path, find_project
 from .trust import is_trusted, tighten_only
 
@@ -169,6 +170,130 @@ def _read_yaml(path: Path) -> dict[str, Any]:
         return yaml.safe_load(fh) or {}
 
 
+# --- checking a settings file ---------------------------------------------------
+# A typo must not pass in silence: `deny_lst` would drop the terms the user wanted
+# hidden. Every key of a settings file is known, has the right type and, for a
+# choice, one of its values; else the file, line and fix are reported.
+
+_CHOICES: dict[str, tuple[str, ...]] = {
+    "path_usernames": ("tokenize", "keep"),
+    "ner_backend": ("spacy", "gliner"),
+    "activation": ("project", "always"),
+    "hook_decision": ("ask", "deny"),
+    "prompt_decision": ("block", "warn"),
+    "hook_on_error": ("closed", "open"),
+    "hook_daemon": ("auto", "off"),
+    "hook_fallback": ("inprocess", "regex"),
+    "binary_parts": ("scan", "block", "allow"),
+    "token_style": ("stable", "surrogate", "sequential"),
+    "token_rotation": ("day", "week", "never"),
+    "mapping_backend": ("memory", "file"),
+}
+_TEXT_LISTS = ("languages", "entities", "exclude_entities", "allow_list", "passthrough_paths")
+_FLAGS = ("builtin_recognizers", "code_aware", "mapping_encryption")
+_COUNTS = ("analysis_cache_size", "hook_max_file_bytes", "hook_daemon_idle_minutes")
+_TEXTS = ("gliner_model", "mapping_dir")
+# Set by load_config, never by a file.
+_INTERNAL = ("ignored_project_keys",)
+
+
+def check_settings(data: dict[str, Any], source: Path | None = None) -> dict[str, Any]:
+    """`data` with values normalized, or PolicyError naming the first wrong setting.
+
+    Normalized: YAML reads a bare `off` as false and `on` as true, so a choice gets
+    them back as words, and any case; a single word where a list is expected is a
+    list of that word (`languages: en`), not of its letters.
+    """
+    known = [k for k in Config.__dataclass_fields__ if k not in _INTERNAL]
+    out = {}
+    for key, value in data.items():
+        if key not in known:
+            close = difflib.get_close_matches(str(key), known, n=1)
+            hint = f" Did you mean `{close[0]}`?" if close else ""
+            raise _wrong(source, key, f"unknown setting.{hint}")
+        if value is not None:
+            out[key] = _checked(source, key, value)
+    return out
+
+
+def _checked(source: Path | None, key: str, value: Any) -> Any:
+    if key in _CHOICES:
+        if isinstance(value, bool):
+            word = "on" if value else "off"
+        else:
+            word = str(value).strip().lower()
+        if word not in _CHOICES[key]:
+            raise _wrong(source, key, f"{value!r} is not one of {', '.join(_CHOICES[key])}.")
+        return word
+    if key in _TEXT_LISTS:
+        items = [value] if isinstance(value, str) else value
+        if not isinstance(items, list) or not all(isinstance(v, str | int) for v in items):
+            raise _wrong(source, key, "must be a list of words, such as [one, two].")
+        return [str(v) for v in items]
+    if key in _FLAGS:
+        if not isinstance(value, bool):
+            raise _wrong(source, key, f"must be true or false, not {value!r}.")
+        return value
+    if key in _COUNTS:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise _wrong(source, key, f"must be a whole number, 0 or more, not {value!r}.")
+        return value
+    if key == "score_threshold":
+        return _score(source, key, value)
+    if key == "score_thresholds":
+        if not isinstance(value, dict):
+            raise _wrong(source, key, "must be a mapping ENTITY: score, such as {PERSON: 0.7}.")
+        return {k: _score(source, f"{key}.{k}", v) for k, v in value.items()}
+    if key == "models":
+        if not isinstance(value, dict) or not all(isinstance(v, str) for v in value.values()):
+            raise _wrong(source, key, "must be a mapping language: model, such as "
+                                      "{en: en_core_web_md}.")
+        return value
+    if key in _TEXTS:
+        if not isinstance(value, str):
+            raise _wrong(source, key, f"must be text, not {value!r}.")
+        return value
+    if key == "custom_patterns":
+        if not isinstance(value, list) or not all(isinstance(v, dict) for v in value):
+            raise _wrong(source, key, "must be a list of {entity: ..., regex: ...} entries.")
+        return value
+    if key in ("entity_actions", "deny_list"):
+        normalize = normalize_actions if key == "entity_actions" else normalize_deny
+        try:
+            normalize(value)
+        except ValueError as exc:  # PolicyError is a ValueError
+            raise _wrong(source, key, str(exc)) from exc
+        return value
+    return value
+
+
+def _score(source: Path | None, key: str, value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float) or not 0 <= value <= 1:
+        raise _wrong(source, key, f"must be a number from 0 to 1, not {value!r}.")
+    return float(value)
+
+
+def _wrong(source: Path | None, key: str, problem: str) -> PolicyError:
+    where = f"{source}:{_line_of(source, key.split('.')[0])}: " if source else ""
+    return PolicyError(f"{where}{key}: {problem}")
+
+
+def _line_of(source: Path, key: str) -> int | str:
+    """Line of `key` at the top level of the YAML file `source`, or '?'."""
+    try:
+        node = yaml.compose(source.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return "?"
+    for name, _ in getattr(node, "value", []):
+        if getattr(name, "value", None) == key:
+            return name.start_mark.line + 1
+    return "?"
+
+
+def _read_settings(path: Path) -> dict[str, Any]:
+    return check_settings(read_policy(path), path)
+
+
 def load_config(
     overrides: dict[str, Any] | None = None, cwd: str | Path | None = None
 ) -> Config:
@@ -178,12 +303,12 @@ def load_config(
     current directory). Hooks pass the directory the harness reports.
     """
     cfg = Config().merged_with(_read_yaml(_DEFAULT_FILE))
-    cfg = cfg.merged_with(read_policy(USER_FILE))
+    cfg = cfg.merged_with(_read_settings(USER_FILE))
     project = find_project(cwd)
     if project is not None and is_trusted(project):
-        cfg = cfg.merged_with(read_policy(config_path(project)))
+        cfg = cfg.merged_with(_read_settings(config_path(project)))
     elif project is not None:
-        safe, dropped = tighten_only(read_policy(config_path(project)))
+        safe, dropped = tighten_only(_read_settings(config_path(project)))
         cfg = replace(cfg.merged_with(safe), ignored_project_keys=sorted(set(dropped)))
     if overrides:
         cfg = cfg.merged_with(overrides)
