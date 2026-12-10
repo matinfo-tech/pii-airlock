@@ -182,7 +182,8 @@ Opt specific paths out with `passthrough_paths` only if you know they carry no p
 ## Add a provider
 
 A provider is one small adapter in `pii_scrub/payload.py`. Requests need no code: every string is cleaned
-except `STRUCTURAL_KEYS`. Implement `restore_response` and `restore_event` (where model text lives in
+except the protocol fields in `STRUCTURAL_KEYS` (tool arguments and results are always cleaned, whatever
+their keys). Implement `restore_response` and `restore_event` (where model text lives in
 responses and streams), register it, and add a request body to `tests/test_gateway_leaks.py`. See
 [CONTRIBUTING](https://github.com/matinfo-tech/pii-airlock/blob/main/CONTRIBUTING.md).
 

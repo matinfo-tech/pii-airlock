@@ -24,6 +24,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `·` information, dimmed when not found). `doctor` starts with the version and how it was
   installed, and groups its checks under Models and Hooks. `status` groups its lines under
   Hooks and Policy.
+- Gateway: a command or a path inside OpenAI tool-call `arguments` is now checked as code, as
+  it already was for Anthropic and Gemini tool calls, so fewer tool names and path parts are
+  read as names there.
+
+### Security
+
+- Gateway: tool-call arguments named `name`, `id`, `type`, `detail`, `format`, `language` (or
+  any other protocol key) were forwarded without a check in Anthropic `tool_use` input and in
+  Gemini function calls and function results, so `create_contact(name="Jean Dupont")` left
+  the machine in clear. The same held for those keys in request `metadata`, prompt
+  `variables`, a shell call's `env`, MCP `headers`, and for a JSON schema property with such
+  a name. All of these are now scrubbed. Protocol fields themselves (the tool's own name,
+  ids, the model) are unchanged.
 
 ## [0.9.2] - 2026-11-21
 

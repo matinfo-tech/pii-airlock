@@ -48,9 +48,12 @@ python3 -m venv .venv
   user guide. A docs PR listing a working `{lang: model}` pair is useful.
 - **Add a provider adapter.** Implement a `PayloadAdapter` in
   `pii_scrub/payload.py`. Requests need no code: every string is scrubbed except
-  `STRUCTURAL_KEYS`. Write where model text lives in responses and streams
-  (`restore_response`, `restore_event`), and add a kitchen-sink request body to
-  `tests/test_gateway_leaks.py` plus tests in `tests/test_payload.py`.
+  the protocol fields in `STRUCTURAL_KEYS`. If the provider sends tool arguments or
+  results as JSON objects, say where in `_TOOL_DATA_KEYS`: no key is protocol inside
+  them. Write where model text lives in responses and streams (`restore_response`,
+  `restore_event`), and add a kitchen-sink request body to
+  `tests/test_gateway_leaks.py` (mark free-form JSON with `Data`) plus tests in
+  `tests/test_payload.py`.
 - **Custom recognizers** to improve detection (e.g. locale-specific phone/ID
   formats) via Presidio's recognizer registry.
 
