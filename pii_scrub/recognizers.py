@@ -192,10 +192,10 @@ def _valid_ipv4(match: str) -> bool:
 
 # Used instead of spaCy/Presidio by the hooks' `hook_fallback: regex` mode: the
 # pattern-based entities Presidio would find. No NER, so no PERSON or LOCATION.
+_EMAIL = _rx(r"(?<![\w.+-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![\w-])")
+
 FALLBACK_RULES: tuple[Rule, ...] = (
-    Rule("EMAIL_ADDRESS",
-         _rx(r"(?<![\w.+-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![\w-])"),
-         score=1.0),
+    Rule("EMAIL_ADDRESS", _EMAIL, score=1.0),
     Rule("IP_ADDRESS", _rx(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])"),
          score=0.6, validate=_valid_ipv4),
     Rule("IBAN_CODE", _rx(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b"),
@@ -221,7 +221,79 @@ def _run(rules: tuple[Rule, ...], text: str) -> list[Finding]:
 
 def detect_builtin(text: str) -> list[Finding]:
     """Run every built-in rule over `text`."""
-    return _run(RULES, text)
+    return _run(RULES, text) + names_from_emails(text) + secret_assignments(text)
+
+
+# --- a name next to its own e-mail address -------------------------------------
+# "2,Michael Brown,michael.brown@example.com", User(name="Maria Rossi",
+# email="maria.rossi@example.com"), "Luca Bianchi <luca.bianchi@example.com>": the
+# language model often misses a name in a CSV row or in code, but the address says
+# which words it is.
+
+_LOCAL_PARTS = re.compile(r"[._+-]")
+#: Characters searched on each side of the address.
+NAME_WINDOW = 160
+# Mailboxes of a team or a service, not of a person: "Support Team <support.team@...>".
+_ROLE_WORDS = frozenset("""
+    abuse accounts admin alerts billing bot careers contact data dev devops do help hello
+    hr info it jobs legal mail mailer marketing media news newsletter no noreply not
+    notifications office ops orders payments postmaster press privacy reply root sales
+    security service shop store support system team test web webmaster
+""".split())
+
+
+def names_from_emails(text: str) -> list[Finding]:
+    """PERSON where the words of an address's local part ("maria.rossi") appear near it,
+    capitalized, as "Maria Rossi" or "Rossi, Maria"."""
+    out: list[Finding] = []
+    for m in _EMAIL.finditer(text):
+        parts = [p for p in _LOCAL_PARTS.split(m.group().split("@", 1)[0]) if p]
+        if not (2 <= len(parts) <= 3) or not all(p.isalpha() and len(p) >= 2 for p in parts):
+            continue
+        if any(p.lower() in _ROLE_WORDS for p in parts):
+            continue
+        lo, hi = max(m.start() - NAME_WINDOW, 0), min(m.end() + NAME_WINDOW, len(text))
+        for rx in _name_patterns(parts):
+            for found in rx.finditer(text, lo, hi):
+                if all(w[0].isupper() for w in found.group().replace(",", " ").split()):
+                    out.append(("PERSON", found.start(), found.end(), 0.9))
+    return out
+
+
+def _name_patterns(parts: list[str]) -> list[re.Pattern]:
+    """The local-part words as written ("Maria Rossi") and last name first ("Rossi, Maria")."""
+    words = [re.escape(p) for p in parts]
+    as_written = r"[ \t]+".join(words)
+    last_first = r"(?:,[ \t]*|[ \t]+)".join(reversed(words))
+    return [re.compile(r"(?<![\w@.-])" + body + r"(?![\w@-])", re.IGNORECASE)
+            for body in (as_written, last_first)]
+
+
+# --- a generated secret under a key that says so --------------------------------
+# "AWS_SECRET_ACCESS_KEY=Zt8vKq2...", "stripeApiKey: sk...": the key word sits inside a
+# longer name, so the exact-key rule above does not see it. Only a value that looks
+# generated counts, so "secretName: db-credentials" stays readable.
+
+_ASSIGNMENT = re.compile(
+    r"(?<![\w.-])([A-Za-z][\w.-]{0,63})[\"']?[ \t]*[:=][ \t]*[\"']?([^\s\"'`,;]{16,})")
+_SECRET_KEY = re.compile(
+    r"pass(?:word|wd)|secret|token|credential|private[_.-]?key|access[_.-]?key|api[_.-]?key",
+    re.IGNORECASE)
+_HEX = re.compile(r"[0-9a-f]{32,}|[0-9A-F]{32,}")
+
+
+def _generated(value: str) -> bool:
+    if "/" in value or _variable_reference(value):
+        return False
+    mixed = (any(c.islower() for c in value) and any(c.isupper() for c in value)
+             and any(c.isdigit() for c in value))
+    return mixed or _HEX.fullmatch(value) is not None
+
+
+def secret_assignments(text: str) -> list[Finding]:
+    """SECRET for a generated-looking value assigned to a key naming a secret."""
+    return [("SECRET", m.start(2), m.end(2), 0.85) for m in _ASSIGNMENT.finditer(text)
+            if _SECRET_KEY.search(m.group(1)) and _generated(m.group(2))]
 
 
 def detect_fallback(text: str) -> list[Finding]:

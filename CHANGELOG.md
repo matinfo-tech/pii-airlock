@@ -84,6 +84,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When the language model read a name and a code identifier as one finding ("Jean Dupont
   updated useState"), the whole finding was dropped and the name was sent in clear. The
   identifier is now cut out and the name kept. Found by the new property-based tests.
+- A name the language model missed in a CSV row or in code was sent in clear when its own
+  e-mail address stood next to it: `7,Emily Carter,emily.carter@example.com`,
+  `User(name="Maria Rossi", email="maria.rossi@example.com")`,
+  `"Luca Bianchi <luca.bianchi@example.com>"`. The words of the address (`maria.rossi`) now
+  mark the same capitalized words nearby (`Maria Rossi`, `Rossi, Maria`) as a name, also when
+  the hooks run without the language models. Team mailboxes (`support.team@`) are left alone.
+- A generated secret under a longer key name was sent in clear: only exact keys such as
+  `secret=` or `api_key=` were known, so `AWS_SECRET_ACCESS_KEY=…` or `stripeApiKey: "…"` were
+  missed. A key that contains `secret`, `token`, `password`, `credential`, `api_key`,
+  `access_key` or `private_key` now marks its value as a secret when the value looks generated
+  (16 characters or more, mixing upper case, lower case and digits, or a long hex string).
+  Readable values stay visible (`secretName: db-credentials`, `tokenizer: bert-base-cased`).
 
 ## [0.9.2] - 2026-11-21
 

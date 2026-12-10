@@ -88,6 +88,58 @@ def test_a_value_that_only_looks_like_a_reference_is_still_a_secret(text, value)
     assert ("SECRET", value) in _found(text)
 
 
+@pytest.mark.parametrize("text, value", [
+    ("AWS_SECRET_ACCESS_KEY=Zt8vKq2LmR4xWn7Yp0bJcF5sHd9GaE3uT6iO1eQw",
+     "Zt8vKq2LmR4xWn7Yp0bJcF5sHd9GaE3uT6iO1eQw"),
+    ('stripeApiKey: "rk_fake_9Qw2Er4Ty6Ui8Op0As"', "rk_fake_9Qw2Er4Ty6Ui8Op0As"),
+    ('{"githubToken": "Gx7Hb2Kq9Lm4Np6Rs8Tv1Wy3"}', "Gx7Hb2Kq9Lm4Np6Rs8Tv1Wy3"),
+    ("SESSION_SECRET=3f9a1c7e5b2d8f4a6c0e9b1d7f3a5c8e", "3f9a1c7e5b2d8f4a6c0e9b1d7f3a5c8e"),
+])
+def test_a_generated_value_under_a_secret_key_name_is_a_secret(text, value):
+    assert ("SECRET", value) in _found(text)
+
+
+@pytest.mark.parametrize("text", [
+    "secretName: db-credentials-production",       # a name, not a generated value
+    "tokenizer: bert-base-multilingual-cased",
+    "secretRef: projects/demo/secrets/Abc123DefGhi456",  # a path
+    "DB_PASSWORD_FILE=${DB_PASSWORD_FROM_VAULT}",
+    "max_tokens=4096000000000000000",
+    "GITHUB_TOKEN_SCOPE=repo,workflow,admin",
+])
+def test_a_readable_value_under_a_secret_key_name_is_not_a_secret(text):
+    assert not any(entity == "SECRET" for entity, _ in _found(text))
+
+
+@pytest.mark.parametrize("text, name", [
+    ("1,Sarah Johnson,sarah.johnson@example.com,pro", "Sarah Johnson"),
+    ('User(name="Maria Rossi", email="maria.rossi@example.com")', "Maria Rossi"),
+    ('admin_contact="Luca Bianchi <luca.bianchi@example.com>"', "Luca Bianchi"),
+    ("Rossi, Maria <maria_rossi@example.com>", "Rossi, Maria"),
+    ("Jean Pierre Dupont <jean.pierre.dupont@example.org>", "Jean Pierre Dupont"),
+])
+def test_a_name_next_to_its_own_address_is_a_person(text, name):
+    assert ("PERSON", name) in _found(text)
+
+
+@pytest.mark.parametrize("text", [
+    "Support Team <support.team@example.com>",     # a team mailbox
+    "write to no-reply@example.com",
+    "mail maria.rossi@example.com about the maria rossi bug",  # not capitalised
+    "msmith@example.com, Mark Smith",               # one-part local name
+    "git@github.com:acme/repo.git",
+])
+def test_no_person_from_an_address_without_a_matching_name(text):
+    assert not any(entity == "PERSON" for entity, _ in _found(text))
+
+
+def test_a_name_far_from_the_address_is_left_to_the_model():
+    from pii_scrub.recognizers import NAME_WINDOW
+
+    text = "Maria Rossi" + " x" * NAME_WINDOW + " maria.rossi@example.com"
+    assert not any(entity == "PERSON" for entity, _ in _found(text))
+
+
 def test_engine_merges_builtin_and_respects_exclusions():
     from types import SimpleNamespace
 
