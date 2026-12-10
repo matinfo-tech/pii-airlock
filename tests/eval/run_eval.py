@@ -24,6 +24,16 @@ Code-like inputs (shell_commands.jsonl, code_snippets.jsonl: commands, search pa
 paths, source code) are scored the way the tool hook sees them, after its code filter:
   clean      inputs without PII that raise no detection (a false alarm stops the agent)
   recall     gold spans in inputs with PII that are still detected
+
+Developer content (dev_content.jsonl: prompts with paths, command output, stack traces,
+logs, identifiers, manifests, configuration, Markdown, diffs) is scored on what the engine
+would replace, with no hook filter: most of it reaches the engine as plain text (a prompt,
+a tool result, a system prompt). Each case may list `keep`, technical tokens that must
+stay readable.
+  clean      texts without PII that raise no detection
+  extra      detections that hit no labeled value, per 1,000 words
+  hidden     labeled values fully covered by detections of any type
+  intact     `keep` tokens that no detection touches
 """
 
 from __future__ import annotations
@@ -33,18 +43,20 @@ import json
 import re
 import sys
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from pii_scrub import models as model_store
 from pii_scrub.config import _DEFAULT_FILE, Config, _read_yaml
-from pii_scrub.engine import ScrubEngine
+from pii_scrub.engine import Detection, ScrubEngine, _dedupe_overlaps
 
 HERE = Path(__file__).parent
 CORPUS = HERE / "corpus.jsonl"
 CODE_CORPORA = (HERE / "shell_commands.jsonl", HERE / "code_snippets.jsonl")
 OBFUSCATED_CORPUS = HERE / "obfuscated.jsonl"
+DEV_CORPUS = HERE / "dev_content.jsonl"
 THRESHOLDS = HERE / "thresholds.json"
 THRESHOLDS_BY_BACKEND = {"gliner": HERE / "thresholds-gliner.json"}
 SMALL_MODELS = {
@@ -285,6 +297,113 @@ def check_obfuscated_gate(report: ObfuscatedReport, thresholds: dict) -> list[st
             if values[metric] + 1e-9 < floor]
 
 
+@dataclass
+class DevReport:
+    texts: int = 0       # texts without PII
+    clean: int = 0       # of those, no detection
+    words: int = 0
+    extra: int = 0       # replaced spans that hit no labeled value
+    gold: int = 0
+    covered: int = 0     # labeled values fully hidden
+    keep: int = 0        # technical tokens that must stay readable
+    intact: int = 0      # of those, touched by no detection
+    extra_by_entity: Counter = field(default_factory=Counter)
+    by_kind: dict[str, list[int]] = field(default_factory=lambda: defaultdict(lambda: [0, 0]))
+    false_alarms: list[str] = field(default_factory=list)
+    leaks: list[str] = field(default_factory=list)
+    broken: list[str] = field(default_factory=list)
+
+    @property
+    def clean_rate(self) -> float:
+        return self.clean / self.texts if self.texts else 1.0
+
+    @property
+    def extra_per_1k(self) -> float:
+        return 1000 * self.extra / self.words if self.words else 0.0
+
+    @property
+    def leak_free(self) -> float:
+        return self.covered / self.gold if self.gold else 1.0
+
+    @property
+    def intact_rate(self) -> float:
+        return self.intact / self.keep if self.keep else 1.0
+
+
+def score_dev(cases: list[dict], detect: Callable[[str], list[Detection]]) -> DevReport:
+    """Score developer content on what `detect` would replace (overlaps resolved)."""
+    report = DevReport()
+    for case in cases:
+        text, kind = case["text"], case.get("kind", "other")
+        spans = _dedupe_overlaps(detect(text))
+        gold = [(s, e) for _, s, e in gold_spans(case)]
+        report.words += len(_WORDS.findall(text))
+        extra = [d for d in spans if not any(_overlap((d.start, d.end), g) for g in gold)]
+        report.extra += len(extra)
+        report.extra_by_entity.update(d.entity_type for d in extra)
+        if extra:
+            found = ", ".join(f"{d.entity_type} {text[d.start:d.end]!r}" for d in extra)
+            report.false_alarms.append(f"[{case['id']}] {found}")
+        if not gold:
+            report.texts += 1
+            report.clean += not spans
+            report.by_kind[kind][0] += not spans
+            report.by_kind[kind][1] += 1
+        taken = [(d.start, d.end) for d in spans]
+        for entity, start, end in gold_spans(case):
+            covered = _covered(start, end, taken)
+            report.gold += 1
+            report.covered += covered
+            if not covered:
+                report.leaks.append(f"[{case['id']}] LEAK {entity}: {text[start:end]!r}")
+        for token in case.get("keep", ()):
+            for m in re.finditer(re.escape(token), text):
+                if any(_overlap(m.span(), g) for g in gold):
+                    continue  # part of a labeled value: meant to be replaced
+                touched = any(_overlap(m.span(), t) for t in taken)
+                report.keep += 1
+                report.intact += not touched
+                if touched:
+                    report.broken.append(f"[{case['id']}] {token!r}")
+    return report
+
+
+def evaluate_dev(cases: list[dict], models: dict[str, str],
+                 backend: str = "spacy") -> DevReport:
+    if backend == "spacy":
+        models = available_models(models)
+    return score_dev(cases, _engine(models, backend).detect)
+
+
+def format_dev_report(report: DevReport, verbose: bool = False) -> str:
+    rows = [f"developer content: {report.clean}/{report.texts} clean, "
+            f"{report.extra_per_1k:.1f} extra detections per 1,000 words "
+            f"({report.extra} in {report.words}), PII hidden {report.covered}/{report.gold}, "
+            f"technical tokens intact {report.intact}/{report.keep}",
+            "  clean by kind: " + ", ".join(
+                f"{kind} {clean}/{total}" for kind, (clean, total) in report.by_kind.items()),
+            "  extra by type: " + (", ".join(
+                f"{entity} {n}" for entity, n in report.extra_by_entity.most_common()) or "none")]
+    if verbose:
+        rows += ["", "Developer content false alarms:", *report.false_alarms,
+                 "", "Developer content leaks:", *report.leaks,
+                 "", "Technical tokens touched:", *report.broken]
+    return "\n".join(rows)
+
+
+def check_dev_gate(report: DevReport, thresholds: dict) -> list[str]:
+    """Floors for clean, leak_free and intact; a ceiling for `max_extra_per_1k`."""
+    floors = dict(thresholds.get("DEV", {}))
+    ceiling = floors.pop("max_extra_per_1k", None)
+    values = {"clean": report.clean_rate, "leak_free": report.leak_free,
+              "intact": report.intact_rate}
+    failures = [f"DEV {metric} {values[metric]:.2f} < {floor:.2f}"
+                for metric, floor in floors.items() if values[metric] + 1e-9 < floor]
+    if ceiling is not None and report.extra_per_1k > ceiling + 1e-9:
+        failures.append(f"DEV extra per 1,000 words {report.extra_per_1k:.1f} > {ceiling:.1f}")
+    return failures
+
+
 def format_code_report(report: CodeReport, verbose: bool = False) -> str:
     rows = [f"code-like inputs: {report.clean}/{report.inputs} clean "
             f"({report.unfiltered} before the hook's filter), "
@@ -330,8 +449,8 @@ def check_gate(report: Report, thresholds: dict) -> list[str]:
     """Return failure messages for every metric below its threshold."""
     failures = []
     for entity, floors in thresholds.items():
-        if entity in ("CODE", "OBFUSCATED"):
-            continue  # see check_code_gate
+        if entity in ("CODE", "OBFUSCATED", "DEV"):
+            continue  # see check_code_gate, check_obfuscated_gate, check_dev_gate
         st = report.total if entity == "ALL" else report.per_entity.get(entity, Stats())
         for metric, floor in floors.items():
             value = report.words_kept if metric == "words_kept" else getattr(st, metric)
@@ -380,13 +499,16 @@ def main(argv: list[str] | None = None) -> int:
     disguised = timed("disguised", evaluate_obfuscated, load_corpus(OBFUSCATED_CORPUS),
                       models, args.backend)
     print(format_obfuscated_report(disguised, args.verbose))
+    dev = timed("developer", evaluate_dev, load_corpus(DEV_CORPUS), models, args.backend)
+    print(format_dev_report(dev, args.verbose))
     if args.timing:
         print("\ntiming: " + ", ".join(f"{label} {sec:.1f}s" for label, sec in timings))
     if args.gate:
         path = THRESHOLDS_BY_BACKEND.get(args.backend, THRESHOLDS)
         thresholds = json.loads(path.read_text("utf-8"))
         failures = (check_gate(report, thresholds) + check_code_gate(code, thresholds)
-                    + check_obfuscated_gate(disguised, thresholds))
+                    + check_obfuscated_gate(disguised, thresholds)
+                    + check_dev_gate(dev, thresholds))
         if failures:
             print("\nGATE FAILED:\n  " + "\n  ".join(failures), file=sys.stderr)
             return 1
