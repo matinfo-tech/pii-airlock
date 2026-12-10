@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   In gateway requests, a name found in prose is now also replaced in commands and paths of
   tool calls: before, `/home/dupont/app` was replaced in a tool result but sent in clear in
   the Bash command next to it.
+- Hook messages count each value once: one name found by both language models, or a name and
+  its last name, no longer shows as `PERSON×2`.
 - A Git remote over SSH (`git@github.com:acme/app.git`) is no longer an e-mail address, and a
   browser version (`Chrome/131.0.0.0`) is no longer an IP address.
 - Card and account numbers with dots between the digit groups (`4111.1111.1111.1111`) are now
