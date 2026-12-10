@@ -92,8 +92,15 @@ def normalize_deny(value: Any) -> dict[str, list[str]]:
     if isinstance(value, list):
         return {DEFAULT_DENY_ENTITY: [str(v) for v in value]}
     if isinstance(value, dict):
-        return {str(k).upper(): [str(v) for v in (vs or [])] for k, vs in value.items()}
+        return {str(k).upper(): _terms(vs) for k, vs in value.items()}
     raise PolicyError("deny_list must be a list of terms or a mapping ENTITY: [terms]")
+
+
+def _terms(value: Any) -> list[str]:
+    """Terms under a deny label: a single word is one term, not a list of its letters."""
+    if isinstance(value, str):
+        return [value]
+    return [str(v) for v in value or []]
 
 
 def _same(a: str, b: str) -> bool:

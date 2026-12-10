@@ -317,6 +317,45 @@ def test_a_table_with_no_spaces_is_scrubbed_not_refused_as_binary(mode):
     assert "Alice" not in sent["body"]
 
 
+@pytest.mark.parametrize("method", ["GET", "HEAD", "DELETE"])
+def test_a_body_is_scrubbed_whatever_the_method(method):
+    sent = {}
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        sent["body"] = request.content.decode()
+        return httpx.Response(200, json={"ok": True})
+
+    client = _client(_app(upstream))
+    body = json.dumps({"model": "gpt-x", "messages": [{"role": "user", "content": "call Alice"}]})
+    resp = client.request(method, "/openai/v1/chat/completions", content=body)
+    assert resp.status_code == 200
+    assert "Alice" not in sent["body"]
+    assert re.search(r"<PERSON_\d{6}>", sent["body"])
+
+
+@pytest.mark.parametrize("method", ["GET", "DELETE"])
+def test_a_body_to_an_unscrubbed_endpoint_is_refused_whatever_the_method(method):
+    def upstream(request: httpx.Request) -> httpx.Response:  # pragma: no cover
+        raise AssertionError("must not be forwarded")
+
+    client = _client(_app(upstream))
+    resp = client.request(method, "/openai/v1/files/file-1", content=b"call Alice")
+    assert resp.status_code == 403
+
+
+def test_a_request_without_a_body_is_forwarded():
+    sent = {}
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        sent["method"] = request.method
+        return httpx.Response(200, json={"data": []})
+
+    client = _client(_app(upstream))
+    assert client.get("/openai/v1/models").status_code == 200
+    assert client.delete("/openai/v1/files/file-1").status_code == 200
+    assert sent["method"] == "DELETE"
+
+
 def test_passthrough_paths_opt_in_forwards_raw():
     sent = {}
 
