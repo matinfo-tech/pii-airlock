@@ -5,6 +5,7 @@ from typer.testing import CliRunner
 
 from pii_scrub import hookinstall, project
 from pii_scrub.cli import app
+from pii_scrub.config import Config
 from pii_scrub.hooks import _common
 
 runner = CliRunner()
@@ -59,14 +60,30 @@ def test_hooks_run_only_in_guarded_projects(tmp_path, monkeypatch):
 
 
 def test_session_start_gives_claude_the_rules_only_when_guarded(tmp_path, monkeypatch, capsys):
+    spawned = []
+    monkeypatch.setattr(_common.daemon, "spawn", lambda cwd=None: spawned.append(cwd))
+
     def run():
         monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"cwd": str(tmp_path)})))
         _common.run_session_start()
         return capsys.readouterr().out
 
-    assert run() == ""
+    assert run() == "" and spawned == []
     project.init_project(tmp_path)
     assert "guarded by pii-airlock" in run() and ".pii-airlock/maps/" in run()
+    # The daemon starts loading the models before the first prompt.
+    assert spawned == [str(tmp_path), str(tmp_path)]
+
+
+def test_session_start_starts_no_daemon_when_it_is_off(tmp_path, monkeypatch, capsys):
+    spawned = []
+    monkeypatch.setattr(_common.daemon, "spawn", lambda cwd=None: spawned.append(cwd))
+    project.init_project(tmp_path)
+    monkeypatch.setattr(_common, "load_config", lambda **_k: Config(hook_daemon="off"))
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"cwd": str(tmp_path)})))
+    _common.run_session_start()
+    assert "guarded by pii-airlock" in capsys.readouterr().out
+    assert spawned == []
 
 
 def test_init_installs_user_hooks_once_and_trusts_its_own_config(tmp_path, monkeypatch):

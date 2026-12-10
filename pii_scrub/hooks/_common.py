@@ -429,6 +429,11 @@ def run_session_start() -> None:
     config, _ = _load_config(event)
     if not is_active(event.get("cwd"), config.activation):
         return
+    if config.hook_daemon == "auto":
+        # The daemon loads the models while the user types the first prompt, so that
+        # prompt does not wait about 2 s for them. A daemon already running stays.
+        with contextlib.suppress(OSError):
+            daemon.spawn(event.get("cwd") or None)
     root = find_project(event.get("cwd"))
     where = f" (policy: {root}/.pii-airlock/config.yaml)" if root else ""
     sys.stdout.write(_SESSION_RULES.replace("by pii-airlock:", f"by pii-airlock{where}:", 1) + "\n")

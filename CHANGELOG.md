@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   daemon, a 2 MB file no longer runs past its 120-second wait and gets checked a second time in
   the hook (5.4 minutes before). Detection is unchanged (same results on the quality corpora).
   Measured with the new `scripts/bench.py`.
+- The background helper (hook daemon) now starts when a Claude Code session starts, so the first
+  prompt no longer waits about 2 seconds for the models to load.
 
 ## [0.10.0] - 2026-12-10
 

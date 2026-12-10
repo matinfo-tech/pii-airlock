@@ -95,8 +95,10 @@ scores vary and a threshold such as `{PERSON: 0.7}` works (see [Settings](/refer
 
 ### Hooks are slow
 
-The first call loads the models, which takes seconds. Later calls take about 60 ms.
-Check the helper with `pii-airlock daemon status`.
+Loading the models takes about 2 seconds. The background helper loads them when a session starts and keeps
+them loaded, so a short prompt is then checked in about 0.1 second. Check the helper with
+`pii-airlock daemon status`. A large file takes longer (about 1 second for 20 KB); lower `hook_max_file_bytes` if
+Reads of very large files are too slow.
 
 ### Every tool call is checked twice
 
