@@ -7,7 +7,7 @@ getting worse. All numbers come from test sets of fake data in the repository (`
 
 | Test set | What is in it |
 |---|---|
-| Labeled texts (147 values) | Messages and documents in English, French, German, Italian and Spanish with names, places, e-mails, phones, IBANs, national ids and secrets |
+| Labeled texts (153 values) | Messages and documents in English, French, German, Italian and Spanish with names, places, e-mails, phones, IBANs, national ids and secrets |
 | Developer content (160 texts) | What a coding agent sends: prompts with paths, command output, stack traces, logs, ids, manifests, configuration, Markdown, diffs. 125 hold no personal data, 35 hold a name or an e-mail next to technical text |
 | Held-out developer content (80 texts) | The same kinds of text, written separately and never used to tune the rules. It shows how the rules do on text nobody tuned them for |
 | Code-like inputs (135) | Shell commands, search patterns and code snippets |
@@ -25,18 +25,22 @@ These numbers use English and French, `en_core_web_md` and `fr_core_news_md`. "B
 | Developer texts with no false alarm | 49 of 125 | **122 of 125** |
 | False alarms per 1,000 words of developer text | 60.8 | **1.6** |
 | Technical tokens left untouched (paths, ids, versions...) | 334 of 438 | **437 of 438** |
-| Held-out developer texts with no false alarm | 4 of 60 | **39 of 60** |
-| False alarms per 1,000 words of held-out text | 85.6 | **14.4** |
+| Held-out developer texts with no false alarm | 4 of 60 | **40 of 60** |
+| False alarms per 1,000 words of held-out text | 85.6 | **11.3** |
 | Code-like inputs with no false alarm | 77 of 135 | **132 of 135** |
 | Disguised values found | 31 of 32 | **32 of 32** |
 | Names found (recall) | 1.00 | **1.00** |
 | Personal data values hidden in developer texts | 53 of 56 | **56 of 56** |
 | Personal data values hidden in held-out developer texts | not measured | **55 of 55** |
-| Share of person findings that are real names | 0.60 | **0.67** |
-| Share of place findings that are real places | 0.34 | **0.62** |
+| Share of person findings that are real names | 0.60 | **0.76** |
+| Share of place findings that are real places | 0.34 | **0.72** |
 
 Most of the gain comes from technical tokens: a path, link, identifier, version, hash or flag is never read as a name
-any more (see [Developer content](/reference/detected-types#developer-content)).
+any more (see [Developer content](/reference/detected-types#developer-content)). Programming languages and frameworks
+(`Haskell`, `Kotlin`, `Laravel`) are not names either. Text in a language you have not installed is recognized from
+its common words (German, Spanish, Italian, Portuguese and Dutch, as well as English and French), and only what
+reads as a name is kept there: with the default English and French models, `Das Wetter ist schön` or
+`Bitte prüfen Sie das Budget` is no longer flagged, while `Petra Schneider` in the same text still is.
 
 The small models (`_sm`) flag more ordinary capitalized words such as `Dec`, `Manual` or `Owner`. With the small
 models for English, French, German and Italian, 97 of the 125 developer texts are clean. This is one more reason to
@@ -44,19 +48,21 @@ keep the default `_md` models.
 
 ## What it still gets wrong
 
-- **Capitalized words that are not names.** About a third of the held-out texts still have a false alarm. Most are a
-  single capitalized word the model reads as a name: a programming language (`Haskell`, `Swift`, `Julia`, which is
-  also a first name), or an ordinary word in a language you have not installed (German `Fehler` or `Danach` with the
-  default English and French models). When it happens in your project, run
+- **Capitalized words that are not names.** A third of the held-out texts still have a false alarm. Most are a
+  single capitalized word the model reads as a name: an ordinary English word on its own (`Retry`, `Channel`,
+  `Invalid`), a programming language that is also a first name (`Julia`, `Crystal`: kept on purpose), or a German
+  noun in a short text where there is too little German to tell (`Fehler`). When it happens in your project, run
   [`pii-airlock allow "<term>"`](/customize/allow-and-deny), or [add the language](/customize/languages).
 - **Names the model does not see.** A name in a CSV row or in code (`User(name="Maria Rossi")`) can be missed by
   the language model. When the person's own e-mail address is next to it (`maria.rossi@…`), the name is found
   from the address. A name with no address nearby, or an address that does not spell the name (`msmith@…`), is
   still left to the model.
-- **A name only inside a file name.** `Jean_Dupont_CV.pdf` is replaced only when "Jean Dupont" also appears somewhere else
-  in the request.
-- **Names that look like titles or code.** A first name that is a whole table column title (`| Week | Jean | Marie |`)
-  is read as a title. A name written in CamelCase (`JoAnn`) inside a longer finding is read as code.
+- **A name only inside a file name.** A name whose words are joined by underscores is found (`Jean_Dupont_CV.pdf`,
+  `Offer_Maria_Rossi.docx`), sometimes with a word next to it (`Offer_Maria`). Written with hyphens, dots or in lower
+  case (`jean.dupont.cv.pdf`), it is replaced only when the name also appears somewhere else in the request.
+- **Names that look like titles or code.** A first name that is the only word of a Markdown heading (`## Sarah`) is
+  read as a title; a first name as a table column title (`| Week | Jean | Marie |`) is found. A name with an unusual
+  inner capital may be read as code; common ones (`JoAnn`, `LaToya`, `McDonald`, `MaryKate`) are found.
 
 See [Safety and limits](/guide/safety) for what pii-airlock cannot promise in general.
 

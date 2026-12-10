@@ -32,9 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   output, gateway requests, not only shell commands. On a new corpus of 160 developer texts with
   the default models, clean texts went from 49 of 125 to 122 of 125 and false alarms from 61 to 1
   per 1,000 words, with the same names found. The small models (`_sm`) still flag more single
-  capitalised words (`Dec`, `Manual`): 94 of 125 clean. New setting `code_aware` (default `true`); a project that is not trusted may only
-  turn it off. A name written only inside a file name (`Jean_Dupont_CV.pdf`) is no longer found
-  on its own.
+  capitalised words (`Dec`, `Manual`): 97 of 125 clean. New setting `code_aware` (default `true`); a project that is not trusted may only
+  turn it off.
 - A value found once is looked for again more carefully. A word found on its own is no longer
   replaced inside paths, identifiers and file names: one false alarm on `bin` used to replace
   every `/bin/` in the request. A person's full name and its parts still are, as a whole path
@@ -52,6 +51,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   browser version (`Chrome/131.0.0.0`) is no longer an IP address. A variable reference
   (`password: ${DB_PASSWORD}`, `postgres://app:$DB_PASS@db`) is no longer a secret; one with a
   default value (`${DB_PASSWORD:-…}`) still is.
+- Fewer false alarms on text in a language you have not installed. Its common words now tell
+  the engine which language it is (German, Spanish, Italian, Portuguese and Dutch, and English
+  or French when they are not configured), and only what reads as a name is kept there. In
+  German text, a single capitalized word after an article or a possessive (`das Budget`) or
+  right before the formal `Sie` (`Rufen Sie`) is not a name. With the default English and
+  French models, the share of person findings that are real names went from 0.67 to 0.76 on
+  the labelled texts, with every name still found. A single configured language now gets this
+  check too.
+- Programming languages, frameworks and build tools (`Haskell`, `Kotlin`, `Erlang`, `Laravel`,
+  `Ecto`, `cmake`) are no longer read as names. Those that are also first names (`Julia`,
+  `Crystal`) still are. False alarms per 1,000 words of held-out developer text went from 14.4
+  to 11.3 with the default models.
+- Names that looked like code or titles are found again: a name with a common inner capital
+  (`JoAnn`, `JaMarcus`, `LeeAnn`, `MaryKate`), a first name as a table column title
+  (`| Week | Jean | Marie |`; usual column titles such as `Owner` or `Status` stay titles),
+  and a name only inside a file name with underscores (`Jean_Dupont_CV.pdf`), which the
+  language model now also reads with spaces.
+- A single word right before one of pii-airlock's placeholders (`Mail <EMAIL_ADDRESS_…>`) is
+  no longer a name: depending on the placeholder's number, the French model sometimes read
+  `Mail` as a place, so scrubbing a scrubbed text was not always stable.
 - Card and account numbers with dots between the digit groups (`4111.1111.1111.1111`) are now
   found.
 - Claude Code's environment block no longer raises false alarms (`Is a git repository`,

@@ -189,6 +189,17 @@ class ScrubEngine:
         return [d for d in self._rules.filter(text, found)
                 if cfg.action_for(d.entity_type) != "allow"]
 
+    def _names_in_file_names(self, text: str, langs: tuple[str, ...]) -> list[Finding]:
+        """PERSON in a file name such as "Jean_Dupont_CV.pdf", read with spaces."""
+        view, tokens = structure.underscored_view(text)
+        if not tokens:
+            return []
+        return [("PERSON", s, e, score)
+                for lang in langs
+                for entity, start, end, score, *_tag in self._model_findings(view, lang)
+                if entity == "PERSON"
+                for s, e in structure.names_in_view(view, start, end, tokens)]
+
     def _analyze(self, text: str, language: str | None = None,
                  deobfuscate: bool = True) -> list[Detection]:
         """Model (Presidio) detections above the configured score threshold.
@@ -222,6 +233,8 @@ class ScrubEngine:
                     else:
                         kept = langguess.keep(text, start, end, lang, langs)
                     findings.extend((entity, s, e, score) for s, e in kept)
+            if self.config.code_aware:
+                findings.extend(self._names_in_file_names(text, langs))
         if self.config.builtin_recognizers:
             findings.extend(detect_builtin(text))
         if deobfuscate:  # PII disguised with look-alikes, escapes, "[at]", base64...

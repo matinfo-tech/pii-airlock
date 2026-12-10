@@ -33,6 +33,14 @@ TECH_WORDS = frozenset("""
     makefile markdown maven mysql nginx node npm pnpm postgres prettier pytest python react
     readme redis ruby ruff rust shell sql svelte terraform typescript ubuntu vite vue
     webpack windows yaml yarn zsh
+    kotlin scala clojure haskell erlang elixir ocaml fsharp csharp cpp fortran cobol perl php
+    lua dart zig nim nix nixos nixpkgs gleam elm purescript rescript coffeescript haxe tcl lisp
+    racket prolog groovy solidity matlab wasm webassembly mojo swift swiftui objc
+    rails laravel symfony hibernate nestjs remix gatsby astro sveltekit redux rxjs ecto
+    liveview flutter xamarin ionic electron tauri qt gtk numpy pandas scipy matplotlib pytorch
+    tensorflow keras jupyter sklearn junit mockito xunit nunit rspec rubocop bundler composer
+    phpunit sbt leiningen rebar opam cabal hackage hex dotnet aspnet blazor actix axum
+    bazel cmake ninja meson gcc clang llvm msvc rustc rustup gdb lldb valgrind
     none null nil true false self this super props state string number boolean object array
     error exception class function return import export default const let var async await
     def lambda type interface enum struct impl fn void int float bool dict list tuple str
@@ -64,14 +72,19 @@ TECH_WORDS = frozenset("""
 """.split())
 
 # A word joined to a capitalised one inside a name ("McDonald", "LeBlanc", "DiCaprio").
-_NAME_PREFIXES = ("Mc", "Mac", "De", "Di", "Da", "Du", "La", "Le", "Van", "Von", "O'", "D'")
+# A name with an inner capital starts with one of these ("McDonald", "LaToya", "JoAnn",
+# "MaryKate"). The rest of the word is checked again: "JavaScript" is still code.
+_NAME_PREFIXES = ("Mc", "Mac", "De", "Di", "Da", "Du", "La", "Le", "Van", "Von", "O'", "D'",
+                  "Jo", "Ja", "Ka", "Ke", "Na", "Ra", "Sha", "Ta", "Ty", "Mary", "Lee", "Anna",
+                  "Ann", "Rose")
+_LONGEST_PREFIX_FIRST = sorted(_NAME_PREFIXES, key=len, reverse=True)  # "Lee" before "Le"
 # What may precede the first word of a line: indentation, comment and list markers, quotes.
 LINE_OPENERS = " \t#*-+>/|:;.!?\"'`"
 
 
 def is_identifier(word: str) -> bool:
     """CamelCase like `UserService` or `setCount`, which a name is not ("McDonald" is)."""
-    for prefix in _NAME_PREFIXES:
+    for prefix in _LONGEST_PREFIX_FIRST:
         if word.startswith(prefix) and len(word) > len(prefix):
             word = word[len(prefix):]
             break
@@ -148,6 +161,48 @@ def technical_spans(text: str) -> list[tuple[int, int, bool]]:
     return spans
 
 
+# --- names inside file names -------------------------------------------------
+# "Jean_Dupont_CV.pdf", "Offer_Maria_Rossi_2026.docx": the model cannot read a name whose
+# words are joined by underscores. Spaces in their place keep every offset, so the model
+# reads this view and its findings point at the same characters in the original.
+
+_UNDERSCORED = re.compile(r"(?<![\w.-])[^\W_]+(?:_[^\W_]+)+(?:\.[A-Za-z0-9]{1,5})?(?![\w-])")
+_CAPITALIZED = re.compile(r"[A-ZÀ-Þ][a-zß-ÿ]+")
+_NAME_RUN = re.compile(r"[A-ZÀ-Þ][a-zß-ÿ]+(?: [A-ZÀ-Þ][a-zß-ÿ]+)+")
+
+
+def underscored_view(text: str) -> tuple[str, list[tuple[int, int]]]:
+    """`text` with spaces for the underscores of tokens that may hold a name (two
+    capitalized parts in a row), and where those tokens are. ("", []) when there are none."""
+    tokens = []
+    for m in _UNDERSCORED.finditer(text):
+        parts = m.group().rsplit(".", 1)[0].split("_")
+        if any(_CAPITALIZED.fullmatch(a) and _CAPITALIZED.fullmatch(b)
+               for a, b in zip(parts, parts[1:], strict=False)):
+            tokens.append(m.span())
+    if not tokens:
+        return "", []
+    chars = list(text)
+    for start, end in tokens:
+        for i in range(start, end):
+            if chars[i] == "_":
+                chars[i] = " "
+    return "".join(chars), tokens
+
+
+def names_in_view(view: str, start: int, end: int,
+                  tokens: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """The full names (two capitalized words or more, none technical) of a model's
+    PERSON finding at view[start:end] that lie inside one of `tokens`."""
+    out = []
+    for a, b in tokens:
+        lo, hi = max(start, a), min(end, b)
+        for m in _NAME_RUN.finditer(view, lo, hi):
+            if not any(w.casefold() in TECH_WORDS for w in m.group().split()):
+                out.append(m.span())
+    return out
+
+
 # --- refining a model finding ------------------------------------------------
 
 
@@ -198,6 +253,26 @@ def _whole_title(text: str, start: int, end: int) -> bool:
     return _LETTERS.findall(title) == _LETTERS.findall(text, start, end)
 
 
+# Words that title a table's column, which small models also read as people.
+COLUMN_TITLES = frozenset("""
+    area owner owners status name names team role type kind priority date due deadline
+    description notes note summary title id version value key total amount price cost
+    comment comments result results action actions item items task tasks category region
+    country city email phone address source target input output details link url assignee
+    assignees reviewer reviewers author authors contact contacts maintainer maintainers
+    state stage phase week month year day quarter sprint milestone ticket issue component
+    module service feature features environment default required example option options
+    parameter argument command purpose label tag tags size count score level step steps
+    progress estimate effort impact risk scope goal goals lead manager members
+    search billing support docs documentation schedule start end time location
+""".split())
+
+
+def _table_line(text: str, start: int) -> bool:
+    line_start = text.rfind("\n", 0, start) + 1
+    return text[line_start:start].lstrip().startswith("|")
+
+
 _NEXT_WORD = re.compile(r" ([a-z]+)\b")
 _PIPE = re.compile(r"\|")  # a table cell's edge, a shell pipe: never inside a name
 
@@ -225,8 +300,11 @@ def _shaped_like_a_name(text: str, entity: str, start: int, end: int, tag: str) 
     if any(is_identifier(w) for w in words):
         return False
     # One word as a whole title ("## Fixed", "## Billing API"); "# Jean Dupont" is a name.
+    # A person found in a table header stays, unless the word is a usual column title: a
+    # roster names its columns after people ("| Week | Jean | Marie |").
     if len([w for w in words if w.casefold() not in TECH_WORDS]) == 1 and _whole_title(
-            text, start, end):
+            text, start, end) and not (entity == "PERSON" and _table_line(text, start)
+                                       and words[0].casefold() not in COLUMN_TITLES):
         return False
     capitalised = [w for w in words if w[0].isupper() and not w.isupper()]
     shouting = all(w.isupper() for w in words)
@@ -263,15 +341,27 @@ def refine(text: str, entity: str, start: int, end: int,
     if any(s <= start and end <= e for s, e, _ in spans):
         return []
     cuts = [(s, e) for s, e, strong in spans if strong and s < end and start < e]
-    # The model read one of our placeholders as part of a name ("Mail <EMAIL_ADDRESS_1>"):
-    # one word left beside it is context, a full name still counts.
-    placeholder = any(ANY_TOKEN_RE.fullmatch(text, s, e) for s, e in cuts)
+    # The model read one of our placeholders as part of a name ("Mail <EMAIL_ADDRESS_1>"),
+    # or the word in front of one on its own: one word there is context, a full name still
+    # counts. So scrubbing a scrubbed text finds nothing new.
+    placeholder = (any(ANY_TOKEN_RE.fullmatch(text, s, e) for s, e in cuts)
+                   or _before_placeholder(text, end))
     cuts += [(m.start(), m.end()) for m in _PIPE.finditer(text, start, end)]
     return [(s, e) for s, e in _pieces(text, start, end, cuts)
             if not any(a <= s and e <= b for a, b, _ in spans)
             and _shaped_like_a_name(text, entity, s, e, tag)
             and (not cuts or _capitalised(text, s, e))
             and not (placeholder and len(_LETTERS.findall(text, s, e)) == 1)]
+
+
+_NEXT_PLACEHOLDER = re.compile(r"[ \t]*" + ANY_TOKEN_RE.pattern)
+
+
+def _before_placeholder(text: str, end: int) -> bool:
+    """Whether a placeholder for anything but a person follows (a first name may precede
+    "<PERSON_1>", a verb or a label precedes "<EMAIL_ADDRESS_1>")."""
+    m = _NEXT_PLACEHOLDER.match(text, end)
+    return m is not None and not m.group(1).startswith("PERSON_")
 
 
 def _capitalised(text: str, start: int, end: int) -> bool:

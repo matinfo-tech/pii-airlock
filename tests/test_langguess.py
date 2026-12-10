@@ -72,10 +72,46 @@ def test_too_little_text_to_tell_keeps_everything():
     assert _kept("ok merci", "ok merci", "en") == ["ok merci"]
 
 
-def test_a_single_language_is_never_filtered():
+def _kept_with(text: str, span: str, lang: str, langs: tuple[str, ...]) -> list[str]:
+    start = text.index(span)
+    return [text[s:e] for s, e in langguess.keep(text, start, start + len(span), lang, langs)]
+
+
+def test_a_single_language_keeps_its_own_text():
+    text = "Please send the contract to Jean before the meeting on Friday."
+    assert _kept_with(text, "send the contract", "en", ("en",)) == ["send the contract"]
+
+
+def test_a_language_with_no_model_still_marks_text_as_foreign():
+    """English and French models reading German: only the name is kept."""
+    text = "Das Wetter ist heute schön, deshalb gehen wir mit Hans Müller spazieren."
+    assert _kept_with(text, "deshalb gehen wir", "en", ("en", "fr")) == []
+    assert _kept_with(text, "Hans Müller", "en", ("en", "fr")) == ["Hans Müller"]
     text = "Merci d'envoyer le contrat à Jean pour la signature."
-    start = text.index("Merci")
-    assert langguess.keep(text, start, start + 5, "en", ("en",)) == [(start, start + 5)]
+    assert _kept_with(text, "envoyer le contrat", "en", ("en",)) == []
+
+
+def test_a_word_shared_with_a_configured_language_counts_for_it():
+    """"la" and "de" are French as well as Spanish or Italian: French keeps its findings."""
+    votes = langguess.votes("la facture de la société pour le mois de mars", ("en", "fr"))
+    assert max(votes, key=votes.get) == "fr"
+
+
+@pytest.mark.parametrize("text, span", [
+    ("Bitte prüfen Sie das Budget für das nächste Quartal und die Lieferung.", "Budget"),
+    ("Wir haben Ihre Bestellung erhalten und senden die Rechnung morgen.", "Bestellung"),
+    ("Rufen Sie uns bitte morgen an, wenn Sie Fragen haben.", "Rufen"),
+])
+def test_a_german_noun_or_verb_is_not_a_name(text, span):
+    assert _kept_with(text, span, "en", ("en", "fr")) == []
+
+
+@pytest.mark.parametrize("text, span", [
+    ("Bitte senden Sie die Unterlagen an Frau Petra Schneider bis Freitag.", "Petra Schneider"),
+    ("Das Projekt wird von Thomas geleitet und ist fast fertig.", "Thomas"),
+])
+def test_a_name_in_german_text_is_kept(text, span):
+    assert _kept_with(text, span, "en", ("en", "fr")) == [span]
 
 
 def test_the_engine_trims_foreign_findings(monkeypatch):
