@@ -104,6 +104,11 @@ def _refine(text: str, finding: str, entity: str = "PERSON", tag: str = "") -> l
     ("the GitHub page", "GitHub", "ORGANIZATION", "PROPN"),
     ("vitest run", "vitest run", "PERSON", "PROPN"),
     ("run pii-airlock:setup", "run pii-airlock", "PERSON", ""),
+    ("# Changelog\n\n## Fixed\n- retry", "Fixed", "LOCATION", "PROPN"),  # a heading
+    ("## Billing API", "Billing API", "PERSON", "PROPN"),
+    ("| Area | Owner |\n|------|-------|\n| api | Sarah Johnson |", "Owner", "ORGANIZATION",
+     "PROPN"),  # a table's column title
+    ("| Area | Owner |\n| :--- | ---: |", "Area", "PERSON", "PROPN"),
 ])
 def test_findings_on_technical_text_are_dropped(text, finding, entity, tag):
     assert _refine(text, finding, entity, tag) == []
@@ -127,6 +132,11 @@ def test_findings_on_technical_text_are_dropped(text, finding, entity, tag):
      ["Jean Dupont"]),
     ("Thanks Ronald McDonald", "Ronald McDonald", "PERSON", "PROPN", ["Ronald McDonald"]),
     ("password for EMAIL", "EMAIL", "EMAIL_ADDRESS", "", ["EMAIL"]),  # patterns: untouched
+    ("# Jean Dupont\nSoftware engineer", "Jean Dupont", "PERSON", "PROPN", ["Jean Dupont"]),
+    ("## Call with Sarah", "Sarah", "PERSON", "PROPN", ["Sarah"]),  # not the only word
+    ("| Area | Owner |\n|---|---|\n| api | Sarah |", "Sarah", "PERSON", "PROPN", ["Sarah"]),
+    ("| Area | Sarah |\n| api | ok |", "Sarah", "PERSON", "PROPN", ["Sarah"]),  # no rule line
+    ("#hashtag Sarah", "Sarah", "PERSON", "PROPN", ["Sarah"]),  # not a heading
 ])
 def test_names_next_to_technical_text_are_kept(text, finding, entity, tag, expected):
     assert _refine(text, finding, entity, tag) == expected

@@ -165,6 +165,33 @@ def _pieces(text: str, start: int, end: int,
     return out
 
 
+_HEADING = re.compile(r" {0,3}#{1,6}[ \t]")
+_TABLE_RULE_CHARS = frozenset("|-: \t")
+
+
+def _whole_title(text: str, start: int, end: int) -> bool:
+    """Whether text[start:end] is all of a Markdown heading or of a table header cell.
+
+    Both name a section or a column ("## Fixed", "| Owner | Contact |"). Table rows
+    below the header, and a heading with more words ("## Call with Sarah"), are prose.
+    """
+    line_start = text.rfind("\n", 0, start) + 1
+    line_end = text.find("\n", end)
+    line_end = len(text) if line_end < 0 else line_end
+    heading = _HEADING.match(text, line_start, line_end)
+    if heading:
+        title = text[heading.end():line_end]
+    else:
+        rule_end = text.find("\n", line_end + 1)
+        rule = text[line_end + 1:] if rule_end < 0 else text[line_end + 1:rule_end]
+        if line_end == len(text) or "---" not in rule or not set(rule) <= _TABLE_RULE_CHARS:
+            return False
+        left = text.rfind("|", line_start, start)
+        right = text.find("|", end, line_end)
+        title = text[left + 1 if left >= 0 else line_start:right if right >= 0 else line_end]
+    return _LETTERS.findall(title) == _LETTERS.findall(text, start, end)
+
+
 def _shaped_like_a_name(text: str, entity: str, start: int, end: int, tag: str) -> bool:
     """Whether what is left of a finding can still be a name.
 
@@ -175,6 +202,10 @@ def _shaped_like_a_name(text: str, entity: str, start: int, end: int, tag: str) 
     if not words or all(w.casefold() in TECH_WORDS for w in words):
         return False
     if any(is_identifier(w) for w in words):
+        return False
+    # One word as a whole title ("## Fixed", "## Billing API"); "# Jean Dupont" is a name.
+    if len([w for w in words if w.casefold() not in TECH_WORDS]) == 1 and _whole_title(
+            text, start, end):
         return False
     capitalised = [w for w in words if w[0].isupper() and not w.isupper()]
     shouting = all(w.isupper() for w in words)

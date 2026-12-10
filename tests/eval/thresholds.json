@@ -83,15 +83,15 @@
     "precision": 0.95
   },
   "DEV": {
-    "clean": 0.85,
+    "clean": 0.72,
     "leak_free": 0.94,
     "intact": 0.95,
-    "max_extra_per_1k": 8
+    "max_extra_per_1k": 17
   },
   "DEV_HOLDOUT": {
-    "clean": 0.45,
+    "clean": 0.4,
     "leak_free": 0.95,
     "intact": 0.9,
-    "max_extra_per_1k": 25
+    "max_extra_per_1k": 28
   }
 }

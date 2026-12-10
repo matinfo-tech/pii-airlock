@@ -69,6 +69,25 @@ def test_secret_rule_reports_value_not_key_name():
     assert found == {("SECRET", "correcthorsebattery")}
 
 
+@pytest.mark.parametrize("text", [
+    "password: ${ORDERS_DB_PASSWORD}",
+    'Password=${LEDGER_DB_PASSWORD}"',
+    "DB_PASSWORD=$POSTGRES_PASSWORD",
+    "DATABASE_URL=ecto://${DB_USER}:${DB_PASS}@db:5432/app",
+])
+def test_a_variable_reference_is_not_a_secret(text):
+    assert not any(entity == "SECRET" for entity, _ in _found(text))
+
+
+@pytest.mark.parametrize("text, value", [
+    ("password: ${DB_PASSWORD:-hunter2hunter2}", "${DB_PASSWORD:-hunter2hunter2}"),  # default
+    ("password=$ecretPassw0rd", "$ecretPassw0rd"),  # starts with $, not a variable name
+    ("psql postgres://app:$s3cr3t@db.local/x", "$s3cr3t"),
+])
+def test_a_value_that_only_looks_like_a_reference_is_still_a_secret(text, value):
+    assert ("SECRET", value) in _found(text)
+
+
 def test_engine_merges_builtin_and_respects_exclusions():
     from types import SimpleNamespace
 

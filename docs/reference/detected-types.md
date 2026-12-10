@@ -38,7 +38,9 @@ Paths, links, identifiers, versions, hashes, flags and package names are never a
 model reads one as a person, a place or an organization (`bin` in `/usr/local/bin/tool`, `Traceback` in a
 Python error, `useState`, `Run` at the start of a command), the finding is dropped. When a finding runs into
 one (`Jean Dupont wrote /home/dev/deploy.sh`), only the words outside it are kept. What is left must still
-look like a name: `npm`, `CI` or `Compiling` do not.
+look like a name: `npm`, `CI` or `Compiling` do not. A single word that is all of a Markdown heading
+(`## Fixed`) or of a table column title (`| Owner | Contact |`) is a title, not a name; the table rows and a
+heading with more words (`## Call with Sarah`, `# Jean Dupont`) are still checked.
 
 This applies to every text: prompts, files, command output, gateway requests. E-mails, phones, IBANs, ids,
 secrets, your `deny_list` and your `custom_patterns` are never affected. To report every model finding
@@ -52,7 +54,8 @@ as they are, set `path_usernames: keep`. A name written only inside a file name,
 person, is not found.
 
 A Git remote such as `git@github.com:acme/app.git` is not an e-mail address, and a browser version such
-as `Chrome/131.0.0.0` is not an IP address.
+as `Chrome/131.0.0.0` is not an IP address. A variable reference such as `password: ${DB_PASSWORD}` or
+`postgres://app:$DB_PASS@db` is not a secret; one with a default value (`${DB_PASSWORD:-…}`) still is.
 
 ## Disguised values
 

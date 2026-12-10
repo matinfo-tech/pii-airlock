@@ -24,10 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are dropped (`bin` in `/usr/local/bin/tool`, `/user`, `Traceback`, `useState`), and what is left
   of a finding must still look like a name: not a tool name (`npm`, `Docker`), not a lone
   upper-case word (`CI`, `TODO`), not a command verb opening a line (`Run`, `Compiling`) unless
-  the model reads it as a proper noun. This covers every text: prompts, files, command output,
-  gateway requests, not only shell commands. On a new corpus of 160 developer texts, clean texts
-  went from 49 of 125 to 120 of 125 and false alarms from 61 to 2 per 1,000 words, with the same
-  names found. New setting `code_aware` (default `true`); a project that is not trusted may only
+  the model reads it as a proper noun, not a single word that is a whole Markdown heading or
+  table column title (`## Fixed`, `| Owner |`). This covers every text: prompts, files, command
+  output, gateway requests, not only shell commands. On a new corpus of 160 developer texts with
+  the default models, clean texts went from 49 of 125 to 122 of 125 and false alarms from 61 to 1
+  per 1,000 words, with the same names found. The small models (`_sm`) still flag more single
+  capitalised words (`Dec`, `Manual`): 94 of 125 clean. New setting `code_aware` (default `true`); a project that is not trusted may only
   turn it off. A name written only inside a file name (`Jean_Dupont_CV.pdf`) is no longer found
   on its own.
 - A value found once is looked for again more carefully. A word found on its own is no longer
@@ -44,7 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hook messages count each value once: one name found by both language models, or a name and
   its last name, no longer shows as `PERSON×2`.
 - A Git remote over SSH (`git@github.com:acme/app.git`) is no longer an e-mail address, and a
-  browser version (`Chrome/131.0.0.0`) is no longer an IP address.
+  browser version (`Chrome/131.0.0.0`) is no longer an IP address. A variable reference
+  (`password: ${DB_PASSWORD}`, `postgres://app:$DB_PASS@db`) is no longer a secret; one with a
+  default value (`${DB_PASSWORD:-…}`) still is.
 - Card and account numbers with dots between the digit groups (`4111.1111.1111.1111`) are now
   found.
 - `pii-airlock doctor`, `init`, `status` and `download-models` are easier to read: the verdict

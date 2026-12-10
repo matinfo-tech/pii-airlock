@@ -159,13 +159,22 @@ RULES: tuple[Rule, ...] = (
     Rule("SECRET", _rx(r"\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}"), score=0.95),
     # Password in a URL: scheme://user:PASSWORD@host
     Rule("SECRET", _rx(r"[a-z][a-z0-9+.\-]*://[^/\s:@]+:([^/\s@]{3,})@", re.I),
-         score=0.95, group=1),
+         score=0.95, group=1, validate=lambda v: not _variable_reference(v)),
     # key = value assignments: report the value only.
     Rule("SECRET",
          _rx(r"\b(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token"
              r"|client[_-]?secret)\b[\"']?\s*[:=]\s*[\"']?([^\s\"'`,;]{8,})", re.I),
-         score=0.9, group=1),
+         score=0.9, group=1, validate=lambda v: not _variable_reference(v)),
 )
+
+
+# "${DB_PASSWORD}" or "$DB_PASSWORD" in a config or .env template names a variable, it holds
+# no value. "${DB_PASSWORD:-hunter2}" carries a default value, so it is still a secret.
+_REFERENCE = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Z_][A-Z0-9_]*")
+
+
+def _variable_reference(value: str) -> bool:
+    return _REFERENCE.fullmatch(value) is not None
 
 
 def _valid_iban(match: str) -> bool:
