@@ -293,6 +293,18 @@ def test_regex_fallback_finds_patterns_without_models(monkeypatch, capsys):
     assert "EMAIL_ADDRESS" in capsys.readouterr().out
 
 
+def test_regex_fallback_finds_a_name_next_to_its_own_address(monkeypatch, capsys):
+    from pii_scrub.engine import ScrubEngine
+
+    monkeypatch.setattr(common, "ScrubEngine", ScrubEngine)
+    monkeypatch.setattr(common, "load_config", lambda **_k: Config(hook_fallback="regex"))
+    command = "echo '3,Emily Carter,emily.carter@example.com' >> users.csv"
+    monkeypatch.setattr(common.sys, "stdin", io.StringIO(json.dumps(
+        {"tool_name": "Bash", "tool_input": {"command": command}})))
+    common.run_pre_tool_use()
+    assert "PERSON" in capsys.readouterr().out
+
+
 class _IbanEngine(FakeEngine):
     """Flags 'FR76' as IBAN_CODE and 'jean@acme.fr' as EMAIL_ADDRESS."""
 

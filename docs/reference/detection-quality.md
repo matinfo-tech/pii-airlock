@@ -7,7 +7,7 @@ getting worse. All numbers come from test sets of fake data in the repository (`
 
 | Test set | What is in it |
 |---|---|
-| Labeled texts (142 values) | Messages and documents in English, French, German, Italian and Spanish with names, places, e-mails, phones, IBANs, national ids and secrets |
+| Labeled texts (147 values) | Messages and documents in English, French, German, Italian and Spanish with names, places, e-mails, phones, IBANs, national ids and secrets |
 | Developer content (160 texts) | What a coding agent sends: prompts with paths, command output, stack traces, logs, ids, manifests, configuration, Markdown, diffs. 125 hold no personal data, 35 hold a name or an e-mail next to technical text |
 | Held-out developer content (80 texts) | The same kinds of text, written separately and never used to tune the rules. It shows how the rules do on text nobody tuned them for |
 | Code-like inputs (135) | Shell commands, search patterns and code snippets |
@@ -30,7 +30,9 @@ These numbers use English and French, `en_core_web_md` and `fr_core_news_md`. "B
 | Code-like inputs with no false alarm | 77 of 135 | **132 of 135** |
 | Disguised values found | 31 of 32 | **32 of 32** |
 | Names found (recall) | 1.00 | **1.00** |
-| Share of person findings that are real names | 0.60 | **0.65** |
+| Personal data values hidden in developer texts | 53 of 56 | **56 of 56** |
+| Personal data values hidden in held-out developer texts | not measured | **55 of 55** |
+| Share of person findings that are real names | 0.60 | **0.67** |
 | Share of place findings that are real places | 0.34 | **0.62** |
 
 Most of the gain comes from technical tokens: a path, link, identifier, version, hash or flag is never read as a name
@@ -47,8 +49,10 @@ keep the default `_md` models.
   also a first name), or an ordinary word in a language you have not installed (German `Fehler` or `Danach` with the
   default English and French models). When it happens in your project, run
   [`pii-airlock allow "<term>"`](/customize/allow-and-deny), or [add the language](/customize/languages).
-- **Names the model does not see.** A name in a CSV row, or in code such as `User(name="Maria Rossi")` or
-  `admin_contact="Luca Bianchi <…>"`, can be missed. Its e-mail address next to it is still found.
+- **Names the model does not see.** A name in a CSV row or in code (`User(name="Maria Rossi")`) can be missed by
+  the language model. When the person's own e-mail address is next to it (`maria.rossi@…`), the name is found
+  from the address. A name with no address nearby, or an address that does not spell the name (`msmith@…`), is
+  still left to the model.
 - **A name only inside a file name.** `Jean_Dupont_CV.pdf` is replaced only when "Jean Dupont" also appears somewhere else
   in the request.
 - **Names that look like titles or code.** A first name that is a whole table column title (`| Week | Jean | Marie |`)

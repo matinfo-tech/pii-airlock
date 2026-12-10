@@ -83,13 +83,13 @@
   },
   "DEV": {
     "clean": 0.96,
-    "leak_free": 0.94,
+    "leak_free": 1.0,
     "intact": 0.99,
     "max_extra_per_1k": 3
   },
   "DEV_HOLDOUT": {
     "clean": 0.6,
-    "leak_free": 0.95,
+    "leak_free": 1.0,
     "intact": 0.97,
     "max_extra_per_1k": 17
   }
