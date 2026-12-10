@@ -50,6 +50,7 @@ DEFAULT_EXCLUDED_ENTITIES = (
     "US_BANK_NUMBER",
     "US_PASSPORT",
     "IN_VEHICLE_REGISTRATION",
+    "UUID",  # request, trace and record ids in every log: they name no one
 )
 
 

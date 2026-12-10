@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   In gateway requests, a name found in prose is now also replaced in commands and paths of
   tool calls: before, `/home/dupont/app` was replaced in a tool result but sent in clear in
   the Bash command next to it.
+- `UUID` is now off by default, like `DATE_TIME` and `URL`: request, trace and record ids
+  fill every log and name no one. `pii-airlock action UUID tokenize` turns it back on.
 - Hook messages count each value once: one name found by both language models, or a name and
   its last name, no longer shows as `PERSON×2`.
 - A Git remote over SSH (`git@github.com:acme/app.git`) is no longer an e-mail address, and a

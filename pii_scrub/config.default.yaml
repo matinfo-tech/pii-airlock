@@ -23,7 +23,7 @@ score_threshold: 0.5
 entities: []
 
 # Entity types skipped unless listed in `entities` above: they fire on every
-# date, link or long number in code and shell commands. PII inside a URL (an
+# date, link, id or long number in code, logs and shell commands. PII inside a URL (an
 # email, a name) is still caught by its own recognizer. Set to [] to keep all.
 exclude_entities:
   - DATE_TIME
@@ -33,6 +33,7 @@ exclude_entities:
   - US_BANK_NUMBER
   - US_PASSPORT
   - IN_VEHICLE_REGISTRATION
+  - UUID
 
 # Terms never treated as PII, whatever the project: this tool's own name and the
 # tools it is built on, which NER models otherwise tag as people or organizations.

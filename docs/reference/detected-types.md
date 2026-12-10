@@ -65,9 +65,13 @@ second time, so clean text costs nothing extra.
 
 ## Ignored by default
 
-These fire on almost every date and web link, so they are off unless you ask:
+These fire on almost every date, web link and id in logs, so they are off unless you ask:
 
-`DATE_TIME`, `URL`, `NRP`, `US_DRIVER_LICENSE`, `US_BANK_NUMBER`, `US_PASSPORT`, `IN_VEHICLE_REGISTRATION`
+`DATE_TIME`, `URL`, `NRP`, `US_DRIVER_LICENSE`, `US_BANK_NUMBER`, `US_PASSPORT`, `IN_VEHICLE_REGISTRATION`,
+`UUID`
+
+A UUID is a random id for a request, a record or a trace. If your UUIDs identify people (a customer id you
+must not share), turn the type back on with `pii-airlock action UUID tokenize`.
 
 An email or name inside a link is still caught by its own recognizer.
 
