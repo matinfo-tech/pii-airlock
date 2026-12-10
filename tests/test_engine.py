@@ -46,8 +46,19 @@ def test_dedupe_prefers_higher_score():
         Detection("LOCATION", 3, 8, 0.9),
     ]
     kept = _dedupe_overlaps(overlapping)
-    assert len(kept) == 1
-    assert kept[0].entity_type == "LOCATION"
+    assert kept == [Detection("LOCATION", 0, 10, 0.9)]  # the best type, the whole span
+
+
+def test_dedupe_merges_a_chain_of_overlaps_and_keeps_neighbours_apart():
+    found = [Detection("PHONE_NUMBER", 0, 16, 0.4), Detection("UK_NHS", 4, 16, 1.0),
+             Detection("PERSON", 14, 20, 0.85), Detection("EMAIL_ADDRESS", 20, 30, 1.0)]
+    assert _dedupe_overlaps(found) == [Detection("UK_NHS", 0, 20, 1.0),
+                                       Detection("EMAIL_ADDRESS", 20, 30, 1.0)]
+
+
+def test_dedupe_breaks_a_score_tie_with_the_longer_span():
+    found = [Detection("LOCATION", 0, 5, 0.85), Detection("PERSON", 0, 11, 0.85)]
+    assert _dedupe_overlaps(found) == [Detection("PERSON", 0, 11, 0.85)]
 
 
 def test_detect_serializes_concurrent_calls():

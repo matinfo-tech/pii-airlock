@@ -88,6 +88,19 @@ def test_invalid_custom_pattern_message():
         eng.detect("anything")
 
 
+@pytest.mark.parametrize("score", [5, -1, "high", float("nan")])
+def test_a_custom_pattern_score_outside_0_to_1_is_refused(score):
+    eng = _engine([], custom_patterns=[{"entity": "X", "regex": "Jean", "score": score}])
+    with pytest.raises(ValueError, match="custom_patterns"):
+        eng.detect("anything")
+
+
+def test_a_deny_term_inside_a_name_hides_the_whole_name():
+    text = "Please email Jean Dupont about the invoice."
+    eng = _engine([Detection("PERSON", 13, 24, 0.85)], deny_list={"CLIENT": ["Dupont"]})
+    assert eng.scrub(text, Mapping()) == "Please email <CLIENT_1> about the invoice."
+
+
 def test_default_allow_list_ships_tool_names_not_first_names(tmp_path):
     cfg = load_config(cwd=tmp_path)
     assert {"pii-airlock", "Presidio", "Anthropic"} <= set(cfg.allow_list)

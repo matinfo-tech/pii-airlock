@@ -17,6 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The background helper (hook daemon) now starts when a Claude Code session starts, so the first
   prompt no longer waits about 2 seconds for the models to load.
 
+### Security
+
+- When two detections overlapped, only the better-scored one was replaced, and the rest of the
+  other stayed in clear: a `deny_list` term inside a name gave `Jean <CLIENT_1>`, and a phone
+  number gave `+39 <UK_NHS_1>`. Overlapping detections are now replaced as one span covering
+  them all. On the test corpus, phone numbers fully hidden went from 79% to 100%.
+- A `custom_patterns` entry with a `score` above 1, below 0 or not a number is refused with a
+  clear error, like an invalid `regex`.
+
 ## [0.10.0] - 2026-12-10
 
 Upgrading is recommended: this release fixes cases where personal data and secrets left the

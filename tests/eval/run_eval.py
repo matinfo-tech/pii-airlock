@@ -161,11 +161,14 @@ def evaluate(cases: list[dict], models: dict[str, str], backend: str = "spacy") 
     for case in cases:
         text = case["text"]
         gold = gold_spans(case)
-        dets = [(d.entity_type, d.start, d.end) for d in engine.detect(text)]
+        found = engine.detect(text)
+        dets = [(d.entity_type, d.start, d.end) for d in found]
+        # Typed recall and precision rate the detectors; hidden is what the scrub replaces.
+        replaced = [(d.start, d.end) for d in _dedupe_overlaps(found)]
         for entity, start, end in gold:
             stats = (report.per_entity[entity], report.total)
             hit = any(t == entity and _overlap((s, e), (start, end)) for t, s, e in dets)
-            covered = _covered(start, end, [(s, e) for _, s, e in dets])
+            covered = _covered(start, end, replaced)
             for st in stats:
                 st.gold += 1
                 st.found += hit
