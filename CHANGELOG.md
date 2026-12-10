@@ -39,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- When two detections overlapped, only the better-scored one was replaced, and the rest of the
+  other stayed in clear: a `deny_list` term inside a name gave `Jean <CLIENT_1>`, and a phone
+  number gave `+39 <UK_NHS_1>`. Overlapping detections are now replaced as one span covering
+  them all. On the test corpus, phone numbers fully hidden went from 79% to 100%.
+- A `custom_patterns` entry with a `score` above 1, below 0 or not a number is refused with a
+  clear error, like an invalid `regex`.
 - With `binary_parts: allow`, the same long texts with no spaces were taken for binary data and
   sent without cleaning. Only one block that decodes as base64 now counts as binary; base64 that
   decodes to text is decoded, cleaned and re-encoded.

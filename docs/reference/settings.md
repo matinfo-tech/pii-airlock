@@ -49,7 +49,7 @@ expected (`languages: en`), and `off` needs no quotes (`hook_daemon: off`).
 | `gliner_model` | `urchade/gliner_multi_pii-v1` | The GLiNER model, when `ner_backend: gliner` |
 | `allow_list` | the tool's own names (`pii-airlock`, `Presidio`, `spaCy`, `Claude Code`...) | Terms never treated as personal. Yours are added to these. |
 | `deny_list` | `{}` | Terms always sensitive, grouped by label |
-| `custom_patterns` | `[]` | Your own regular expressions |
+| `custom_patterns` | `[]` | Your own regular expressions: `{entity: CONTRACT, regex: 'CT-\d{6}', score: 1.0}`. `score` is optional, from 0 to 1. |
 | `entity_actions` | `{}` | Per type: `tokenize`, `redact`, `allow`, `block` |
 
 ## Placeholders

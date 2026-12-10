@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import os
 import re
+from itertools import pairwise
 from types import SimpleNamespace
 
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from pii_scrub.config import Config
-from pii_scrub.engine import ScrubEngine
+from pii_scrub.engine import Detection, ScrubEngine, _dedupe_overlaps
 from pii_scrub.mapping import Mapping
 from pii_scrub.structure import TechnicalSpans
 
@@ -156,3 +157,19 @@ def test_span_lookups_answer_like_a_full_scan(found, start, length):
     assert index.covers(start, end) == any(s <= start and end <= e for s, e, _ in found)
     assert sorted(index.overlapping(start, end)) == sorted(
         span for span in found if span[0] < end and start < span[1])
+
+
+detections = st.lists(st.builds(
+    lambda start, length, entity, score: Detection(entity, start, start + length, score),
+    st.integers(0, 60), st.integers(1, 20), st.sampled_from(["PERSON", "CLIENT", "UK_NHS"]),
+    st.sampled_from([0.4, 0.85, 1.0])), max_size=12)
+
+
+@given(found=detections)
+def test_resolved_overlaps_hide_every_detected_character(found):
+    """Each detection lies inside one kept span; kept spans are sorted and apart."""
+    kept = _dedupe_overlaps(found)
+    assert all(any(k.start <= d.start and d.end <= k.end for k in kept) for d in found)
+    assert all(a.end <= b.start for a, b in pairwise(kept))
+    assert all(k.score == max(d.score for d in found if k.start <= d.start and d.end <= k.end)
+               for k in kept)

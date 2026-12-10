@@ -440,12 +440,16 @@ class _Rules:
             try:
                 entity = str(spec["entity"]).upper()
                 pattern = re.compile(spec["regex"])
-            except (KeyError, TypeError, re.error) as exc:
+                score = float(spec.get("score", 1.0))
+            except (KeyError, TypeError, ValueError, re.error) as exc:
                 raise ValueError(
                     f"Invalid custom_patterns entry {spec!r}: needs `entity` and a valid "
                     f"`regex` ({exc})"
                 ) from None
-            rules.append((entity, pattern, float(spec.get("score", 1.0))))
+            if not 0 <= score <= 1:  # NaN too
+                raise ValueError(f"Invalid custom_patterns entry {spec!r}: `score` must be "
+                                 "from 0 to 1")
+            rules.append((entity, pattern, score))
         return cls(allow, rules)
 
     def filter(self, text: str, detections: list[Detection]) -> list[Detection]:
@@ -646,11 +650,10 @@ def apply_detections(
     value is never stored in the mapping (nor in a saved mapping file).
     """
     mapping.reserve(text)
-    spans = sorted(_dedupe_overlaps(detections), key=lambda x: x.start)
     # Mint in reading order (<PERSON_1> is the first person mentioned), then
     # build the output in one pass.
     parts, pos = [], 0
-    for d in spans:
+    for d in _dedupe_overlaps(detections):
         if d.entity_type in redact:
             replacement = f"[{d.entity_type}]"
         else:
@@ -749,10 +752,30 @@ def _build_registry(languages: list[str], nlp_engine):
 
 
 def _dedupe_overlaps(detections: list[Detection]) -> list[Detection]:
-    """Keep non-overlapping spans, preferring higher score then longer span."""
-    chosen: list[Detection] = []
-    for d in sorted(detections, key=lambda x: (-x.score, x.start - x.end)):
-        if any(not (d.end <= c.start or d.start >= c.end) for c in chosen):
-            continue
-        chosen.append(d)
-    return chosen
+    """One detection per group of overlapping spans, covering the whole group, in
+    reading order.
+
+    Keeping only one of two overlapping spans left the rest of the other in clear: a
+    deny term inside a name gave "Jean <CLIENT_1>". The type and score are those of the
+    best-scored span, the longer one on a tie. One sort and one pass.
+    """
+    merged: list[Detection] = []
+    group: list[Detection] = []
+    group_end = 0
+    for d in sorted(detections, key=lambda x: x.start):
+        if group and d.start >= group_end:
+            merged.append(_union(group))
+            group = []
+        if not group:
+            group_end = d.end
+        group.append(d)
+        group_end = max(group_end, d.end)
+    if group:
+        merged.append(_union(group))
+    return merged
+
+
+def _union(group: list[Detection]) -> Detection:
+    """The span of a group sorted by start, named by its best-scored member."""
+    best = max(group, key=lambda d: (d.score, d.end - d.start))
+    return Detection(best.entity_type, group[0].start, max(d.end for d in group), best.score)
