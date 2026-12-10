@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 
+from . import langguess
 from .mapping import ANY_TOKEN_RE
 
 #: Entity types only the language model finds.
@@ -197,6 +198,21 @@ def _whole_title(text: str, start: int, end: int) -> bool:
     return _LETTERS.findall(title) == _LETTERS.findall(text, start, end)
 
 
+_NEXT_WORD = re.compile(r" ([a-z]+)\b")
+_PIPE = re.compile(r"\|")  # a table cell's edge, a shell pipe: never inside a name
+
+
+def _opens_a_sentence(text: str, start: int, end: int, words: list[str]) -> bool:
+    """Two English function words opening a line: "Is a git repository", "Will you
+    check". "Will said hi", "Will: can you" and "Will, please" keep the name."""
+    if len(words) != 1 or not words[0][0].isupper() or not _line_start(text, start):
+        return False
+    after = _NEXT_WORD.match(text, end)
+    function_words = langguess.stop_words("en")
+    return (after is not None and words[0].casefold() in function_words
+            and after.group(1) in function_words)
+
+
 def _shaped_like_a_name(text: str, entity: str, start: int, end: int, tag: str) -> bool:
     """Whether what is left of a finding can still be a name.
 
@@ -214,7 +230,16 @@ def _shaped_like_a_name(text: str, entity: str, start: int, end: int, tag: str) 
         return False
     capitalised = [w for w in words if w[0].isupper() and not w.isupper()]
     shouting = all(w.isupper() for w in words)
+    if _opens_a_sentence(text, start, end, words):
+        return False
+    # A capitalised word opening a line is a verb or a label ("Run", "Compiling",
+    # "Billing service") unless the model read it as a proper noun.
+    if (len(words) == 1 and capitalised and tag not in ("PROPN", "")
+            and _line_start(text, start)):
+        return False
     if entity != "PERSON":  # organisations and places are proper nouns
+        if len(words) > 1 and capitalised[:1] == words[:1] and _line_start(text, start):
+            capitalised = capitalised[1:]  # a line's first capital: "Today's date" is no place
         return bool(capitalised)
     if len(words) > 1:
         return True  # "jean dupont", "JEAN DUPONT": people type names any way they like
@@ -223,27 +248,30 @@ def _shaped_like_a_name(text: str, entity: str, start: int, end: int, tag: str) 
         return tag == "PROPN" and len(word) >= 4
     if not capitalised:
         return tag in ("PROPN", "")  # "ask sarah": only if the model saw a proper noun
-    # A capitalised word opening a line is a verb or a label ("Run", "Compiling") unless
-    # the model read it as a proper noun.
-    return tag in ("PROPN", "") or not _line_start(text, start)
+    return True
 
 
 def refine(text: str, entity: str, start: int, end: int,
            spans: list[tuple[int, int, bool]], tag: str = "") -> list[tuple[int, int]]:
     """The parts of a model finding at text[start:end] that still count (see module doc).
 
-    Dropped when it lies inside a technical token; cut where it runs into a strong one
-    (what is left needs a capitalised word); split at line breaks; each remaining part
-    kept only if shaped like a name."""
+    Dropped when it lies inside a technical token; cut where it runs into a strong one or
+    across a table cell or a pipe (what is left needs a capitalised word); split at line
+    breaks; each remaining part kept only if shaped like a name."""
     if entity not in NER_TYPES:
         return [(start, end)]
     if any(s <= start and end <= e for s, e, _ in spans):
         return []
     cuts = [(s, e) for s, e, strong in spans if strong and s < end and start < e]
+    # The model read one of our placeholders as part of a name ("Mail <EMAIL_ADDRESS_1>"):
+    # one word left beside it is context, a full name still counts.
+    placeholder = any(ANY_TOKEN_RE.fullmatch(text, s, e) for s, e in cuts)
+    cuts += [(m.start(), m.end()) for m in _PIPE.finditer(text, start, end)]
     return [(s, e) for s, e in _pieces(text, start, end, cuts)
             if not any(a <= s and e <= b for a, b, _ in spans)
             and _shaped_like_a_name(text, entity, s, e, tag)
-            and (not cuts or _capitalised(text, s, e))]
+            and (not cuts or _capitalised(text, s, e))
+            and not (placeholder and len(_LETTERS.findall(text, s, e)) == 1)]
 
 
 def _capitalised(text: str, start: int, end: int) -> bool:

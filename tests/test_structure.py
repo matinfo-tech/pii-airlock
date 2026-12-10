@@ -105,6 +105,14 @@ def _refine(text: str, finding: str, entity: str = "PERSON", tag: str = "") -> l
     ("vitest run", "vitest run", "PERSON", "PROPN"),
     ("run pii-airlock:setup", "run pii-airlock", "PERSON", ""),
     ("see GitHub Actions", "GitHub Actions", "ORGANIZATION", "PROPN"),  # a brand's phrase
+    # Claude Code's environment block: a line's first capital proves nothing.
+    ("Platform: darwin\nIs a git repository: true", "Is", "LOCATION", "PROPN"),
+    ("Will you check the logs?", "Will", "PERSON", "PROPN"),
+    ("Platform: darwin\nToday's date: 2026-12-10", "Today's date", "ORGANIZATION", "PROPN"),
+    ("it fails. Mail <EMAIL_ADDRESS_660841> when", "Mail <EMAIL_ADDRESS_660841> when",
+     "PERSON", "PROPN"),  # scrubbing a scrubbed text mints nothing
+    ("| billing | payments-team |", "billing | payments-team", "PERSON", "PROPN"),
+    ("Billing service for the store", "Billing", "LOCATION", "OTHER"),
     ("at System.InvalidOperationException", "System.", "PERSON", "PROPN"),
     ("# Changelog\n\n## Fixed\n- retry", "Fixed", "LOCATION", "PROPN"),  # a heading
     ("## Billing API", "Billing API", "PERSON", "PROPN"),
@@ -142,6 +150,16 @@ def test_findings_on_technical_text_are_dropped(text, finding, entity, tag):
     # A code identifier cuts the finding instead of dropping it (found by test_properties).
     ("Jean Dupont updated useState", "Jean Dupont updated useState", "PERSON", "PROPN",
      ["Jean Dupont updated"]),
+    ("Will said the build is green", "Will", "PERSON", "PROPN", ["Will"]),
+    ("write to Jean Dupont <EMAIL_ADDRESS_660841>", "Jean Dupont <EMAIL_ADDRESS_660841>",
+     "PERSON", "PROPN", ["Jean Dupont"]),
+    ("| Emily Clark | Billing |", "Emily Clark | Billing", "PERSON", "PROPN",
+     ["Emily Clark", "Billing"]),  # one placeholder per cell: the table stays a table
+    ("Lyon office opens", "Lyon", "LOCATION", "PROPN", ["Lyon"]),  # a proper noun opening
+    ("Will: can you check?", "Will", "PERSON", "PROPN", ["Will"]),
+    ("May I ask Will about it", "Will", "PERSON", "PROPN", ["Will"]),  # not opening the line
+    ("Lyon Airport is closed", "Lyon Airport", "LOCATION", "PROPN", ["Lyon Airport"]),
+    ("the Today show", "Today", "ORGANIZATION", "PROPN", ["Today"]),  # mid-line capital
 ])
 def test_names_next_to_technical_text_are_kept(text, finding, entity, tag, expected):
     assert _refine(text, finding, entity, tag) == expected

@@ -33,6 +33,11 @@ def _stop_words(lang: str) -> frozenset[str]:
     return frozenset(w.lower() for w in getattr(module, "STOP_WORDS", ()))
 
 
+def stop_words(lang: str) -> frozenset[str]:
+    """spaCy's function words for `lang`, lowercase; empty without spaCy."""
+    return _stop_words(lang)
+
+
 @cache
 def _markers(langs: tuple[str, ...]) -> dict[str, frozenset[str]]:
     """Per language, its function words that no other configured language shares."""

@@ -349,8 +349,8 @@ def test_redacted_persons_never_reach_surrogate_fakes():
 
 def test_single_word_false_positive_does_not_blank_the_common_word():
     eng = _engine_finding("Will", entity="PERSON")
-    out = eng.scrub("Will you check? I will, and the Will file.", Mapping())
-    assert out.startswith("<PERSON_") and "I will," in out    # lower case untouched
+    out = eng.scrub("Ask Will to check? I will, and the Will file.", Mapping())
+    assert out.startswith("Ask <PERSON_") and "I will," in out  # lower case untouched
     assert out.count("<PERSON_") == 2                          # exact "Will" still follows
 
 
