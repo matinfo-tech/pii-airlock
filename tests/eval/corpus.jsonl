@@ -100,3 +100,4 @@
 {"id": "en-name-next-to-paths", "lang": "en", "text": "Ask Sarah Johnson why /usr/local/bin/deploy and ~/dev/bin/tool --help fail on the build server.", "pii": [["PERSON", "Sarah Johnson"]]}
 {"id": "fr-name-next-to-paths", "lang": "fr", "text": "Claire Martin a lancé ./bin/migrate puis src/jobs/cleanup.py hier soir à Lyon.", "pii": [["PERSON", "Claire Martin"], ["LOCATION", "Lyon"]]}
 {"id": "en-table-header-and-env-reference", "lang": "en", "text": "## Owners\n\n| Area | Owner |\n|------|-------|\n| billing | Sarah Johnson |\n\nSet password: ${DB_PASSWORD} in the env file, then ping Sarah Johnson.", "pii": [["PERSON", "Sarah Johnson"]]}
+{"id": "en-name-next-to-identifier", "lang": "en", "text": "Jean Dupont updated useState in src/App.tsx, then Sarah Johnson reviewed System.InvalidOperationException in the GitHub Actions log.", "pii": [["PERSON", "Jean Dupont"], ["PERSON", "Sarah Johnson"]]}

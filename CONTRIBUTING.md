@@ -21,6 +21,14 @@ pytest -q           # unit + integration tests, fully offline
 
 Both must pass.
 
+After changing a detection rule, also run the property tests with a longer random search
+(`tests/test_properties.py`: technical tokens are never names, names beside them are still
+found, scrub and restore round-trip):
+
+```bash
+HYPOTHESIS_PROFILE=deep pytest -q tests/test_properties.py
+```
+
 If your virtualenv breaks with `.venv/bin/pytest: bad interpreter` (it points at
 an old folder), recreate it:
 

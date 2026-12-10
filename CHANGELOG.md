@@ -69,6 +69,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `variables`, a shell call's `env`, MCP `headers`, and for a JSON schema property with such
   a name. All of these are now scrubbed. Protocol fields themselves (the tool's own name,
   ids, the model) are unchanged.
+- When the language model read a name and a code identifier as one finding ("Jean Dupont
+  updated useState"), the whole finding was dropped and the name was sent in clear. The
+  identifier is now cut out and the name kept. Found by the new property-based tests.
 
 ## [0.9.2] - 2026-11-21
 

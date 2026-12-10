@@ -104,6 +104,8 @@ def _refine(text: str, finding: str, entity: str = "PERSON", tag: str = "") -> l
     ("the GitHub page", "GitHub", "ORGANIZATION", "PROPN"),
     ("vitest run", "vitest run", "PERSON", "PROPN"),
     ("run pii-airlock:setup", "run pii-airlock", "PERSON", ""),
+    ("see GitHub Actions", "GitHub Actions", "ORGANIZATION", "PROPN"),  # a brand's phrase
+    ("at System.InvalidOperationException", "System.", "PERSON", "PROPN"),
     ("# Changelog\n\n## Fixed\n- retry", "Fixed", "LOCATION", "PROPN"),  # a heading
     ("## Billing API", "Billing API", "PERSON", "PROPN"),
     ("| Area | Owner |\n|------|-------|\n| api | Sarah Johnson |", "Owner", "ORGANIZATION",
@@ -137,6 +139,9 @@ def test_findings_on_technical_text_are_dropped(text, finding, entity, tag):
     ("| Area | Owner |\n|---|---|\n| api | Sarah |", "Sarah", "PERSON", "PROPN", ["Sarah"]),
     ("| Area | Sarah |\n| api | ok |", "Sarah", "PERSON", "PROPN", ["Sarah"]),  # no rule line
     ("#hashtag Sarah", "Sarah", "PERSON", "PROPN", ["Sarah"]),  # not a heading
+    # A code identifier cuts the finding instead of dropping it (found by test_properties).
+    ("Jean Dupont updated useState", "Jean Dupont updated useState", "PERSON", "PROPN",
+     ["Jean Dupont updated"]),
 ])
 def test_names_next_to_technical_text_are_kept(text, finding, entity, tag, expected):
     assert _refine(text, finding, entity, tag) == expected
