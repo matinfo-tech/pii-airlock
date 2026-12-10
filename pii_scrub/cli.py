@@ -16,7 +16,7 @@ import typer
 from . import __version__, mapping_crypto
 from .config import Config, load_config
 from .formats import MissingExtra, get_handler_class
-from .mapping import Mapping
+from .mapping import ANY_TOKEN_RE, AmbiguousRestore, Mapping, merge_for_restore
 from .token_key import new_mapping
 
 app = typer.Typer(
@@ -199,23 +199,36 @@ def restore(
     if map_path is not None and not map_path.is_file():
         typer.echo(f"Mapping file not found: {map_path}", err=True)
         raise typer.Exit(code=1)
-    # Newest first: with sequential tokens (<PERSON_1>) the latest scrub wins; stable
-    # tokens are unique per value, so the order does not matter.
-    paths = [map_path] if map_path else sorted(
-        _maps_home().glob("*.pii-map.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    paths = [map_path] if map_path else sorted(_maps_home().glob("*.pii-map.json"))
     if not paths:
         typer.echo(f"No mapping in {_maps_home()}: run `scrub` first, or pass --map.", err=True)
         raise typer.Exit(code=1)
-    try:
-        mappings = [_load_map(path) for path in paths]
-    except mapping_crypto.MappingDecryptError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(code=1) from None
+    mappings: dict[str, Mapping] = {}
+    skipped: list[str] = []
+    for path in paths:
+        try:
+            mappings[path.name] = _load_map(path)
+        except mapping_crypto.MappingDecryptError as exc:
+            if map_path is not None:  # the one mapping asked for
+                typer.echo(str(exc), err=True)
+                raise typer.Exit(code=1) from None
+            skipped.append(path.name)
+    if skipped:
+        typer.echo(f"Skipped, cannot decrypt: {', '.join(skipped)}", err=True)
     text = _read_input(file, binary=False)
     assert isinstance(text, str)
-    for mapping in mappings:
-        text = mapping.restore(text)
-    _write_output(out, text)
+    try:
+        restored = merge_for_restore(mappings, text).restore(text)
+    except AmbiguousRestore as exc:
+        typer.echo(f"Not restored: {exc}. Pass --map with the mapping made for this text.",
+                   err=True)
+        raise typer.Exit(code=1) from None
+    left = sorted({m.group(0) for m in ANY_TOKEN_RE.finditer(restored)})
+    if left and skipped:  # they may be in a mapping that could not be read
+        typer.echo(f"Not restored: {', '.join(left[:5])} not found in the mappings that "
+                   f"could be read (skipped: {', '.join(skipped)}).", err=True)
+        raise typer.Exit(code=1)
+    _write_output(out, restored)
 
 
 @app.command()

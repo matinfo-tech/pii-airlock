@@ -327,3 +327,37 @@ class Mapping:
         for token, value in m._token_to_value.items():
             m._value_to_token.setdefault(value, token)
         return m
+
+
+class AmbiguousRestore(ValueError):
+    """Two mappings give one token (or fake) in the text different values."""
+
+
+def merge_for_restore(mappings: dict[str, Mapping], text: str) -> Mapping:
+    """One mapping holding what `mappings` (by name) know of the tokens and fakes in
+    `text`, so the text is restored in a single pass.
+
+    Sequential tokens repeat across files (<PERSON_1> in each), so applying every
+    mapping in turn could put another file's value back. A token two mappings disagree
+    on raises AmbiguousRestore, naming the token and the mappings, never a value.
+    Each mapping scans `text` with its own restore pattern: only what it would replace
+    counts.
+    """
+    merged = Mapping()
+    source: dict[str, str] = {}  # token or fake -> name of the mapping it came from
+    for name, mapping in mappings.items():
+        for m in mapping._pattern().finditer(text):
+            if m.group(1):
+                key = f"<{m.group(1)}>"
+                known, into = mapping._token_to_value, merged._token_to_value
+            else:
+                key = m.group(0)
+                known, into = mapping._fakes, merged._fakes
+            value = known.get(key)
+            if value is None:
+                continue
+            if into.setdefault(key, value) != value:
+                raise AmbiguousRestore(
+                    f"{key} has a different value in {source[key]} and {name}")
+            source.setdefault(key, name)
+    return merged

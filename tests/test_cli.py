@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -298,6 +299,63 @@ def test_scrub_keeps_the_map_in_the_project_encrypted_and_restore_finds_it(tmp_p
     restored = CliRunner().invoke(cli.app, ["restore", str(out)])
     assert restored.exit_code == 0, restored.output
     assert "jean@acme.fr" in restored.output
+
+
+def _maps(tmp_path, monkeypatch, **mappings):
+    """Map files named after `mappings` in a maps folder `restore` reads by default."""
+    from pii_scrub import token_key
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    token_key._master_key.cache_clear()
+    home = tmp_path / "maps"
+    home.mkdir()
+    monkeypatch.setattr(cli, "_maps_home", lambda: home)
+    for name, (mapping, key) in mappings.items():
+        mapping.save(home / f"{name}.pii-map.json", encrypt_key=key)
+    return home
+
+
+def _person(*values):
+    from pii_scrub.mapping import Mapping
+
+    m = Mapping()
+    for value in values:
+        m.token_for("PERSON", value)
+    return m
+
+
+def test_restore_refuses_a_token_two_mappings_disagree_on(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    _maps(tmp_path, monkeypatch, a=(_person("Jean Dupont"), None),
+          b=(_person("Marie Curie"), None))
+    result = CliRunner().invoke(cli.app, ["restore"], input="Write to <PERSON_1> today.")
+    assert result.exit_code == 1
+    assert "<PERSON_1>" in result.output and "--map" in result.output
+    assert "Jean" not in result.output and "Marie" not in result.output
+
+
+def test_restore_skips_a_mapping_it_cannot_decrypt(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from pii_scrub import mapping_crypto
+
+    home = _maps(tmp_path, monkeypatch, other=(_person("Marie Curie"), os.urandom(32)))
+    _person("Jean Dupont").save(home / "mine.pii-map.json",
+                                encrypt_key=mapping_crypto.default_key())
+    result = CliRunner().invoke(cli.app, ["restore"], input="Write to <PERSON_1> today.")
+    assert result.exit_code == 0, result.output
+    assert "Write to Jean Dupont today." in result.output
+    assert "other.pii-map.json" in result.output  # the warning names it
+
+
+def test_restore_fails_when_a_token_is_left_and_a_mapping_was_skipped(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    _maps(tmp_path, monkeypatch, other=(_person("Marie Curie"), os.urandom(32)))
+    result = CliRunner().invoke(cli.app, ["restore"], input="Write to <PERSON_1> today.")
+    assert result.exit_code == 1
+    assert "<PERSON_1>" in result.output and "other.pii-map.json" in result.output
 
 
 def test_doctor_names_a_stand_in_model(monkeypatch):

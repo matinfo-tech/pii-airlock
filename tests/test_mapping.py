@@ -75,3 +75,52 @@ def test_save_load_keeps_value_index(tmp_path):
     loaded = Mapping.load(tmp_path / "m.json")
     assert loaded.token_for("LOCATION", "Alice") == "<PERSON_1>"
     assert loaded.token_for("PERSON", "Bob") == "<PERSON_2>"
+
+
+def _sequential(*values: str) -> Mapping:
+    m = Mapping()
+    for value in values:
+        m.token_for("PERSON", value)
+    return m
+
+
+def test_merge_for_restore_refuses_a_token_two_mappings_disagree_on():
+    import pytest
+
+    from pii_scrub.mapping import AmbiguousRestore, merge_for_restore
+
+    maps = {"a.pii-map.json": _sequential("Jean Dupont"),
+            "b.pii-map.json": _sequential("Marie Curie")}
+    with pytest.raises(AmbiguousRestore) as error:
+        merge_for_restore(maps, "Write to <PERSON_1> today.")
+    message = str(error.value)
+    assert "<PERSON_1>" in message and "a.pii-map.json" in message
+    assert "b.pii-map.json" in message
+    assert "Jean" not in message and "Marie" not in message  # never a value
+
+
+def test_merge_for_restore_takes_each_token_from_the_mapping_that_has_it():
+    from pii_scrub.mapping import merge_for_restore
+
+    a, b = Mapping(os.urandom(32)), Mapping(os.urandom(32))
+    ta, tb = a.token_for("PERSON", "Jean Dupont"), b.token_for("PERSON", "Marie Curie")
+    text = f"{ta} met {tb}."
+    assert merge_for_restore({"a": a, "b": b}, text).restore(text) == "Jean Dupont met Marie Curie."
+
+
+def test_merge_for_restore_ignores_disagreements_on_tokens_not_in_the_text():
+    from pii_scrub.mapping import merge_for_restore
+
+    a = _sequential("Jean Dupont")
+    b = _sequential("Marie Curie", "Ada Lovelace")
+    merged = merge_for_restore({"a": a, "b": b}, "Ask <PERSON_2>.")
+    assert merged.restore("Ask <PERSON_2>.") == "Ask Ada Lovelace."
+
+
+def test_merge_for_restore_restores_surrogate_names():
+    from pii_scrub.mapping import merge_for_restore
+
+    m = Mapping(os.urandom(32), surrogates=True)
+    fake = m.token_for("PERSON", "Jean Dupont")
+    text = f"Write to {fake} today."
+    assert merge_for_restore({"a": m}, text).restore(text) == "Write to Jean Dupont today."
