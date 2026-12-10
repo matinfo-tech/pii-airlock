@@ -321,18 +321,23 @@ def _table_line(text: str, start: int) -> bool:
 
 
 _NEXT_WORD = re.compile(r" ([a-z]+)\b")
+_NEXT_PLACEHOLDER = re.compile(r"[ \t]*" + ANY_TOKEN_RE.pattern)
 _PIPE = re.compile(r"\|")  # a table cell's edge, a shell pipe: never inside a name
 
 
 def _opens_a_sentence(text: str, start: int, end: int, words: list[str]) -> bool:
-    """Two English function words opening a line: "Is a git repository", "Will you
-    check". "Will said hi", "Will: can you" and "Will, please" keep the name."""
+    """An English function word opening a line, before another one or a placeholder:
+    "Is a git repository", "Will you check", "Since <PERSON_1> changed". "Will said hi",
+    "Will: can you" and "Will, please" keep the name."""
     if len(words) != 1 or not words[0][0].isupper() or not _line_start(text, start):
         return False
-    after = _NEXT_WORD.match(text, end)
     function_words = langguess.stop_words("en")
-    return (after is not None and words[0].casefold() in function_words
-            and after.group(1) in function_words)
+    if words[0].casefold() not in function_words:
+        return False
+    if _NEXT_PLACEHOLDER.match(text, end):
+        return True
+    after = _NEXT_WORD.match(text, end)
+    return after is not None and after.group(1) in function_words
 
 
 def _shaped_like_a_name(text: str, entity: str, start: int, end: int, tag: str) -> bool:
@@ -399,9 +404,6 @@ def refine(text: str, entity: str, start: int, end: int,
             and _shaped_like_a_name(text, entity, s, e, tag)
             and (not cuts or _capitalised(text, s, e))
             and not (placeholder and len(_LETTERS.findall(text, s, e)) == 1)]
-
-
-_NEXT_PLACEHOLDER = re.compile(r"[ \t]*" + ANY_TOKEN_RE.pattern)
 
 
 def _before_placeholder(text: str, end: int) -> bool:
