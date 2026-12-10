@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The gateway refused normal requests as unreadable files: a long text with no spaces (a
+  tab-separated table, a list with one item per line), and every Gemini conversation that sends
+  back a `thoughtSignature`. The table is now cleaned as text, and the signature is passed on
+  unchanged, like Anthropic's.
 - `hook_daemon: off` did not turn the background helper off: YAML reads a bare `off` as
   `false`, so the setting was not recognized. Choice settings now accept `off` and `on` without
   quotes, and any letter case.
@@ -35,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- With `binary_parts: allow`, the same long texts with no spaces were taken for binary data and
+  sent without cleaning. Only one block that decodes as base64 now counts as binary; base64 that
+  decodes to text is decoded, cleaned and re-encoded.
 - The gateway forwarded the body of a GET, HEAD or DELETE request without scrubbing it, so a
   client that sent a prompt with one of these methods sent it in clear. A body is now scrubbed,
   or refused, whatever the method.
