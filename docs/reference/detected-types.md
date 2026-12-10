@@ -42,6 +42,13 @@ look like a name: `npm`, `CI` or `Compiling` do not. A single word that is all o
 (`## Fixed`) or of a table column title (`| Owner | Contact |`) is a title, not a name; the table rows and a
 heading with more words (`## Call with Sarah`, `# Jean Dupont`) are still checked.
 
+The capital letter that starts a line proves nothing either. A word that starts a line is not a name
+unless the model reads it as one (`Billing service for the store`), nor are two function words
+(`Is a git repository`, `Will you check`), nor a place or organization whose only capital is the line's
+first letter (`Today's date`). `Will said hi` still is. A finding never runs across a table cell edge
+or a pipe (`|`). A single word that the model read together with one of pii-airlock's own placeholders
+(`Mail <EMAIL_ADDRESS_660841>`) is not a name, so scrubbing a scrubbed text changes nothing.
+
 This applies to every text: prompts, files, command output, gateway requests. E-mails, phones, IBANs, ids,
 secrets, your `deny_list` and your `custom_patterns` are never affected. To report every model finding
 again, set `code_aware: false`.

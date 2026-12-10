@@ -134,3 +134,5 @@ jobs:
           python -m spacy download it_core_news_sm
       - name: Eval gate
         run: python -m tests.eval.run_eval --gate -v
+      - name: End to end with the real models (gateway, hooks)
+        run: pytest -m eval -q tests/e2e

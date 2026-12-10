@@ -51,6 +51,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default value (`${DB_PASSWORD:-…}`) still is.
 - Card and account numbers with dots between the digit groups (`4111.1111.1111.1111`) are now
   found.
+- Claude Code's environment block no longer raises false alarms (`Is a git repository`,
+  `Today's date`), nor does a word that opens a line and that the model itself does not read as
+  a proper noun (`Billing service`), a table row read across its cells (`billing |
+  payments-team`), or a word the model read together with a placeholder, so scrubbing a scrubbed
+  text is stable. Technical tokens are checked on the model's whole finding, before and after
+  the language check. New end-to-end tests run the real models through the gateway (Anthropic,
+  OpenAI Chat and Responses, Gemini; plain and streamed) and the Claude Code hooks: no personal
+  data leaves, technical tokens leave unchanged, replies are restored exactly, and a request with
+  no personal data is forwarded byte for byte.
 - `pii-airlock doctor`, `init`, `status` and `download-models` are easier to read: the verdict
   comes first, then one coloured line per item (`✓` ok, `✗` problem, `!` needs review,
   `·` information, dimmed when not found). `doctor` starts with the version and how it was

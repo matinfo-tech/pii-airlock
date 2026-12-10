@@ -208,13 +208,19 @@ class ScrubEngine:
                     if entity not in _NER_TYPES:
                         findings.append((entity, start, end, score))
                         continue
-                    # A model reading another language's text: keep only what reads as a name.
-                    kept = langguess.keep(text, start, end, lang, langs)
+                    # A model reading another language's text: keep only what reads as a
+                    # name. Technical tokens are checked on the model's whole finding
+                    # ("Today's date" is no place) and again on what the language keeps.
                     if self.config.code_aware and entity in structure.NER_TYPES:
                         if spans is None:
                             spans = structure.technical_spans(text)
-                        kept = [part for s, e in kept for part in structure.refine(
-                            text, entity, s, e, spans, tag[0] if tag else "")]
+                        pos = tag[0] if tag else ""
+                        kept = [part for s, e in structure.refine(text, entity, start, end,
+                                                                  spans, pos)
+                                for k in langguess.keep(text, s, e, lang, langs)
+                                for part in structure.refine(text, entity, *k, spans, pos)]
+                    else:
+                        kept = langguess.keep(text, start, end, lang, langs)
                     findings.extend((entity, s, e, score) for s, e in kept)
         if self.config.builtin_recognizers:
             findings.extend(detect_builtin(text))
