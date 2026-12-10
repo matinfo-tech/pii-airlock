@@ -82,6 +82,47 @@ def _find_group(groups: list, command: str) -> dict | None:
     return None
 
 
+def _is_ours(hook: object) -> bool:
+    return isinstance(hook, dict) and str(hook.get("command", "")).startswith("pii-airlock hook ")
+
+
+def uninstall(scope: str, dry_run: bool = False) -> tuple[Path, list[str]]:
+    """Remove every pii-airlock hook from settings.json; other hooks and settings stay.
+
+    Returns (settings_path, list_of_events_removed); `dry_run` only reports them."""
+    path = settings_path(scope)
+    settings = _load(path)
+    hooks = settings.get("hooks")
+    if not isinstance(hooks, dict):
+        return path, []
+
+    removed: list[str] = []
+    for ev, groups in list(hooks.items()):
+        if not isinstance(groups, list):
+            continue
+        kept = []
+        for group in groups:
+            entries = group.get("hooks", []) if isinstance(group, dict) else []
+            others = [hook for hook in entries if not _is_ours(hook)]
+            if len(others) == len(entries):
+                kept.append(group)
+                continue
+            removed.append(ev)
+            if others:
+                kept.append({**group, "hooks": others})
+        if ev in removed:
+            if kept:
+                hooks[ev] = kept
+            else:
+                del hooks[ev]
+
+    if removed and not dry_run:
+        if not hooks:
+            del settings["hooks"]
+        path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    return path, removed
+
+
 # --- GitHub Copilot (CLI and cloud agent) -----------------------------------
 # Copilot hooks live in their own files. Only `preToolUse` can block: a
 # `userPromptSubmitted` hook's output is dropped, so prompts are covered by the
@@ -114,6 +155,15 @@ def install_copilot(scope: str) -> tuple[Path, bool]:
         return path, False
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
+    return path, True
+
+
+def uninstall_copilot(scope: str) -> tuple[Path, bool]:
+    """Delete the Copilot hook file. Returns (path, removed)."""
+    path = copilot_hook_path(scope)
+    if not path.is_file():
+        return path, False
+    path.unlink()
     return path, True
 
 

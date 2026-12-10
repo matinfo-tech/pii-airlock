@@ -65,10 +65,31 @@ pipx inject pii-airlock 'pii-airlock[gliner]'
 ## Update and uninstall
 
 ```bash
-pipx upgrade pii-airlock        # update, then check with: pii-airlock doctor
-pipx uninstall pii-airlock      # remove
-rm -rf ~/.local/share/pii-airlock   # the downloaded models too
+pii-airlock update              # new version? it runs the right upgrade for you
+pii-airlock uninstall           # removes the hooks, then shows the last command
 ```
+
+`update` recognises how pii-airlock was installed (pipx, Homebrew, uv or pip), shows the installed
+and latest versions, and asks before running `pipx upgrade pii-airlock` (or `brew upgrade`,
+`uv tool upgrade`, `pip install --upgrade`). `--check` only looks. It contacts pypi.org for the
+version number and nothing else. On Windows it shows the command for you to run.
+
+`uninstall` lists what it will remove and asks first: the Claude Code and Copilot hooks it
+installed for your user, and the hook daemon. Your models, key, mappings and settings stay, so a
+reinstall picks up where you left off. To delete them too:
+
+```bash
+pii-airlock uninstall --purge
+```
+
+::: warning The key opens your mappings
+`--purge` deletes the key in `~/.local/state/pii-airlock`. Mappings saved in your projects can no
+longer be restored afterwards.
+:::
+
+It ends with the command that removes the program itself, for example `pipx uninstall pii-airlock`.
+If you use the Claude Code plugin, remove it first with `/plugin uninstall pii-airlock@pii-airlock`.
+Each project's `.pii-airlock/` folder is left alone: delete it in the repository if you want.
 
 ## Next step
 

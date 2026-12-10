@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `pii-airlock update`: shows the installed and latest versions, and runs the upgrade with the
+  tool that installed pii-airlock (pipx, Homebrew, uv or pip) after asking. `--check` only
+  looks; `--yes` does not ask.
+- `pii-airlock uninstall`: removes the user-level Claude Code and Copilot hooks and stops the
+  hook daemon, then shows the command that removes the program. `--purge` also deletes the
+  downloaded models, the key, saved mappings and your settings. It asks first, and without a
+  terminal it needs `--yes`.
+
+### Changed
+
+- `pii-airlock doctor`, `init`, `status` and `download-models` are easier to read: the verdict
+  comes first, then one coloured line per item (`✓` ok, `✗` problem, `!` needs review,
+  `·` information, dimmed when not found). `doctor` starts with the version and how it was
+  installed, and groups its checks under Models and Hooks. `status` groups its lines under
+  Hooks and Policy.
+
 ## [0.9.2] - 2026-11-21
 
 ### Added

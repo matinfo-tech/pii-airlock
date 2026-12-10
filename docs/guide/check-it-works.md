@@ -8,16 +8,37 @@ Three quick tests, from simplest to most complete. None of them needs an AI acco
 pii-airlock doctor
 ```
 
-It prints one line per check. Every line should start with `[ok]`.
+On a healthy install the first line reads `Everything is ready.` Then come the version and how it was
+installed, then the checks, grouped under **Models** and **Hooks**. A `✓` is fine, a `✗` marks a problem,
+a `·` is information only.
 
-| Line | Meaning if it says `fail` |
+```text
+✨ Everything is ready.
+
+  ✓ pii-airlock 0.9.2  (pipx, /Users/you/.local/pipx/venvs/pii-airlock)
+  ✓ Python 3.13.13  (/Users/you/.local/pipx/venvs/pii-airlock/bin/python)
+  · Settings: defaults (no /Users/you/.config/pii-airlock/config.yaml)
+  ✓ Gateway: ready
+  ✓ Mapping self-test
+
+Models:  spaCy, /Users/you/.local/share/pii-airlock/models
+  ✓ en_core_web_md
+  ✓ fr_core_news_md
+
+Hooks:
+  ✓ Claude Code: hooks (user)
+  · Not hooked: GitHub Copilot
+  · Hook daemon: not running (starts on the next hook call)
+```
+
+| Line | Meaning if it shows `✗` (or `·`) |
 |---|---|
-| gateway deps | The installation is incomplete. Run `pipx reinstall pii-airlock`. |
-| installed models | Name-spotting models are not installed. Run `pii-airlock download-models`. |
-| model load | The models are there but spaCy cannot run them, usually on a Python that is too new. The line says what to run. |
-| model location | Information only. A model lives inside pipx's environment, which a reinstall replaces. `pii-airlock download-models` keeps a copy that survives. |
-| mapping roundtrip | An internal self-test failed. Reinstall and report a bug if it persists. |
-| hook daemon | Information only. It shows whether the speed-up helper for hooks is running. |
+| Gateway | The installation is incomplete. Run `pipx reinstall pii-airlock`. |
+| Mapping self-test | An internal self-test failed. Reinstall and report a bug if it persists. |
+| A model, `missing` | Name-spotting models are not installed. Run `pii-airlock download-models`. |
+| A model, other reason | The model is there but spaCy cannot run it, usually on a Python that is too new. The line says what to run. |
+| A model, `·` | Information only: a stand-in size is used, or the model lives inside pipx's environment, which a reinstall replaces. `pii-airlock download-models` fixes both. |
+| Hooks | Information only. Which AI tools are guarded, and whether the speed-up helper for hooks is running. |
 
 ## 2. Hide and restore a sentence
 

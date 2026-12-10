@@ -9,6 +9,8 @@ A cheat sheet. Run any command with `--help` for the full list of options.
 | `pii-airlock init` | Guided first-time setup |
 | `pii-airlock download-models` | Download the language models (`--lang fr,en` to choose) |
 | `pii-airlock doctor` | Health check |
+| `pii-airlock update` | Check for a new version and upgrade with the tool that installed it (`--check` only looks) |
+| `pii-airlock uninstall` | Remove the hooks, then show how to remove the program (`--purge` also deletes models, key, mappings and settings) |
 | `pii-airlock --version` | Show the version |
 
 ## Clean text and files
