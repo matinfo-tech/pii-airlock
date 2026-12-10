@@ -20,6 +20,18 @@ pipx ensurepath
 
 Close the terminal and open a new one.
 
+### The install fails on an Intel Mac
+
+The error comes from building `cryptography`: it mentions Rust, Cargo, or `openssl/aes.h`. Since version 49.0,
+`cryptography` publishes files for Apple Silicon Macs only, so on an Intel Mac pip builds it from source. Install
+the tools it needs, then run the install again:
+
+```bash
+xcode-select --install
+brew install openssl@3 rust
+pipx install --python python3.14 pii-airlock
+```
+
 ### Names are no longer caught after an upgrade, or every tool call asks
 
 Run `pii-airlock doctor`. If a model under **Models** fails to load on Python 3.15, spaCy cannot run

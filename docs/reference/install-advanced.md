@@ -86,6 +86,12 @@ Python 3.11 to 3.14 is required:
   `uv tool install --python 3.13 pii-airlock`.
 - **3.15**: spaCy cannot load a model there yet (`pipx install --python python3.14 pii-airlock`).
 
+On macOS, Apple Silicon is the platform that needs nothing more. `cryptography`, which encrypts the saved mappings,
+removed Intel (x86_64) macOS support in version 49.0 and publishes only Apple Silicon (arm64) files for macOS. On an
+Intel Mac, pip builds it from source, which needs the Xcode command-line tools, Rust 1.85 or newer and OpenSSL 3 from
+Homebrew (`xcode-select --install`, `brew install openssl@3 rust`). The CI macOS job runs on an Intel Mac, so this
+build is tested.
+
 ## Where the models are
 
 `pii-airlock download-models` stores spaCy models in `$XDG_DATA_HOME/pii-airlock/models`
