@@ -76,8 +76,9 @@ jobs:
 
   test-matrix:
     # main and manual runs: full Python range on Linux, two versions on Windows, one on
-    # macOS (its hosted runners are often short of capacity: a job not picked up within
-    # about 15 minutes is cancelled and turns main red with nothing tested).
+    # macOS. macOS runs on the Intel pool: the arm64 pool (macos-latest) is often short of
+    # capacity, and a job not picked up within about 15 minutes is cancelled, which turns
+    # main red with nothing tested.
     if: github.event_name != 'pull_request'
     name: test (${{ matrix.os }}, ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
@@ -87,7 +88,7 @@ jobs:
         os: [ubuntu-latest]
         python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
         include:
-          - os: macos-latest
+          - os: macos-15-intel
             python-version: "3.13"
           - os: windows-latest
             python-version: "3.12"
