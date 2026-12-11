@@ -14,6 +14,8 @@ from typing import Any
 
 import yaml
 
+from . import atomic
+
 DEFAULT_DENY_ENTITY = "CONFIDENTIAL"
 
 
@@ -36,7 +38,7 @@ def read_policy(path: Path) -> dict[str, Any]:
 
 def write_template(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(_TEMPLATE + _dump({"allow_list": [], "deny_list": {}}), encoding="utf-8")
+    atomic.write(path, _TEMPLATE + _dump({"allow_list": [], "deny_list": {}}))
 
 
 def add_allow(path: Path, term: str) -> bool:
@@ -123,7 +125,7 @@ def _update(path: Path, change) -> bool:
         if not line.startswith("#") and line.strip():
             break
         header.append(line)
-    path.write_text("".join(header) + _dump(data), encoding="utf-8")
+    atomic.write(path, "".join(header) + _dump(data))
     return True
 
 

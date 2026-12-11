@@ -556,9 +556,10 @@ def test_doctor_reports_the_key_file(monkeypatch):
     path.write_bytes(bytes(32))
     path.chmod(0o600)
     assert f"✓ Key: {path}" in _doctor(monkeypatch)[1]
-    path.chmod(0o644)
-    code, report = _doctor(monkeypatch)
-    assert code == 0 and "! Key: other users can read it (chmod 600" in report
+    if os.name != "nt":  # Windows has no group or other bits to check
+        path.chmod(0o644)
+        code, report = _doctor(monkeypatch)
+        assert code == 0 and "! Key: other users can read it (chmod 600" in report
     path.write_bytes(b"short")
     code, report = _doctor(monkeypatch)
     assert code == 1 and "✗ Key: corrupt (5 bytes, not 32)" in report

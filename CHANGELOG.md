@@ -35,6 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Mappings, Claude Code's `settings.json`, the Copilot hook file, policy files, trust
+  decisions and the daemon's address file are now written whole or not at all (a temporary file,
+  then a rename). A crash or a full disk mid-save used to leave a truncated file: for a mapping,
+  the real values it held were lost. A settings file that is a symlink (dotfiles) stays a
+  symlink.
+- The commands reference lists every command's exit codes and the options it was missing, and
+  the install page says `[docx]`, `[pdf]`, `[proxy]` and `[all]` add nothing (only `[gliner]`
+  does).
 - A single text of more than 1,000,000 characters (a large log or export given to `scrub`, or
   one message to the gateway) stopped with a spaCy error. The model now reads a long text in
   pieces of 50,000 characters cut at a line end, as the hooks already did: 1.2 MB is checked in
