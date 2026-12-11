@@ -172,3 +172,122 @@ def test_docx_blob_parts_authors_and_link_targets_are_scrubbed():
         assert b"[P1]" in z.read("word/footnotes.xml") and b"[P1]" in z.read("word/comments.xml")
     assert b"Jean Dupont" not in everything and b"jean@acme.fr" not in everything
     assert b"Marie Dubois" not in everything and b'w:initials="MD"' not in everything
+
+
+_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+
+
+def _docx_with(parts: dict, edits: dict) -> bytes:
+    """A python-docx document with extra parts and edited ones.
+
+    parts: zip name -> (xml, content type, relationship type, rels file, target)
+    edits: zip name -> (old, new) text replacement
+    """
+    import io
+    import zipfile
+
+    import docx
+
+    buf = io.BytesIO()
+    docx.Document().save(buf)
+    out = io.BytesIO()
+    with zipfile.ZipFile(buf) as zin, zipfile.ZipFile(out, "w") as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if not item.filename.endswith((".xml", ".rels")):
+                zout.writestr(item, data)
+                continue
+            text = data.decode()
+            if item.filename == "[Content_Types].xml":
+                for name, (_, ctype, *_rest) in parts.items():
+                    text = text.replace("</Types>", f'<Override PartName="/{name}" '
+                                                    f'ContentType="{ctype}"/></Types>')
+            for i, (_, (_, _, kind, rels, target)) in enumerate(parts.items()):
+                if item.filename == rels:
+                    text = text.replace("</Relationships>", f'<Relationship Id="rIdZ{i}" '
+                                        f'Type="{kind}" Target="{target}"/></Relationships>')
+            if item.filename in edits:
+                old, new = edits[item.filename]
+                assert old in text, (item.filename, old)
+                text = text.replace(old, new)
+            zout.writestr(item, text.encode())
+        for name, (xml, *_rest) in parts.items():
+            zout.writestr(name, xml)
+    return out.getvalue()
+
+
+def test_docx_scrubs_every_part_and_attribute_that_holds_text():
+    import io
+    import zipfile
+
+    import pytest
+
+    docx = pytest.importorskip("docx")
+    from pii_scrub.formats.docx import DocxHandler
+
+    found = {"Jean Dupont": "[P1]", "jean@acme.fr": "[E1]", "Microsoft": "[O1]"}
+
+    def scrub(text):
+        for real, fake in found.items():
+            text = text.replace(real, fake)
+        return text
+
+    doc_rels, root_rels = "word/_rels/document.xml.rels", "_rels/.rels"
+    w15 = 'xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml"'
+    vt = "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"
+    parts = {
+        "word/people.xml": (
+            f'<w15:people {w15}><w15:person w15:author="Jean Dupont"><w15:presenceInfo '
+            'w15:providerId="AD" w15:userId="S::jean@acme.fr::1"/></w15:person></w15:people>',
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.people+xml",
+            "http://schemas.microsoft.com/office/2011/relationships/people", doc_rels,
+            "people.xml"),
+        "word/charts/chart1.xml": (
+            '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" '
+            'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:title>'
+            "<c:tx><c:rich><a:p><a:r><a:t>Sales by Jean Dupont</a:t></a:r></a:p></c:rich></c:tx>"
+            "</c:title><c:strCache><c:pt><c:v>Jean Dupont</c:v></c:pt></c:strCache></c:chart>"
+            "</c:chartSpace>",
+            "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
+            f"{_REL}/chart", doc_rels, "charts/chart1.xml"),
+        "customXml/item9.xml": (
+            "<contract><!-- for Jean Dupont --><client>Jean Dupont</client> or "
+            "Jean Dupont<mail>jean@acme.fr</mail></contract>",
+            "application/xml", f"{_REL}/customXml", doc_rels, "../customXml/item9.xml"),
+        "docProps/custom.xml": (
+            '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/'
+            f'custom-properties" xmlns:vt="{vt}"><property fmtid="{{D5CDD505-2E9C-101B-9397-'
+            '08002B2CF9AE}" pid="2" name="Client"><vt:lpwstr>Jean Dupont</vt:lpwstr>'
+            "</property></Properties>",
+            "application/vnd.openxmlformats-officedocument.custom-properties+xml",
+            f"{_REL}/custom-properties", root_rels, "docProps/custom.xml"),
+    }
+    edits = {
+        "docProps/app.xml": ("</Properties>", "<Manager>Jean Dupont</Manager>"
+                                              "<Company>Dupont SA</Company></Properties>"),
+        "word/settings.xml": ("</w:settings>", '<w:docVars><w:docVar w:name="client" '
+                                               'w:val="Jean Dupont"/></w:docVars></w:settings>'),
+        "word/document.xml": ("<w:sectPr", (
+            '<w:p><w:r><w:drawing><wp:inline><wp:docPr id="9" name="Picture 9" '
+            'descr="Photo of Jean Dupont" title="Jean Dupont"/></wp:inline></w:drawing></w:r></w:p>'
+            '<w:sdt><w:sdtPr><w:alias w:val="Jean Dupont"/></w:sdtPr><w:sdtContent><w:p><w:r>'
+            "<w:t>Body text</w:t></w:r></w:p></w:sdtContent></w:sdt>"
+            '<w:p><w:hyperlink w:anchor="top" w:tooltip="Call Jean Dupont"><w:r><w:t>top</w:t>'
+            '</w:r></w:hyperlink><w:fldSimple w:instr=\' AUTHOR "Jean Dupont" \'/></w:p>'
+            '<w:sdt><w:sdtPr><w:dropDownList><w:listItem w:displayText="Jean Dupont" '
+            'w:value="Jean Dupont"/></w:dropDownList></w:sdtPr><w:sdtContent><w:p/></w:sdtContent>'
+            '</w:sdt><w:tbl><w:tblPr><w:tblCaption w:val="Jean Dupont"/><w:tblDescription '
+            'w:val="Pay of Jean Dupont"/></w:tblPr><w:tblGrid><w:gridCol w:w="100"/></w:tblGrid>'
+            "<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl><w:sectPr")),
+    }
+    result = DocxHandler(_docx_with(parts, edits)).scrub(scrub)
+    with zipfile.ZipFile(io.BytesIO(result)) as z:
+        leaks = [n for n in z.namelist() if b"Dupont" in z.read(n) or b"jean@acme" in z.read(n)]
+        app = z.read("docProps/app.xml")
+        chart = z.read("word/charts/chart1.xml")
+    assert leaks == []
+    assert b"<Company/>" in app or b"<Company></Company>" in app
+    assert b"Sales by [P1]" in chart
+    assert b"<Application>Microsoft" in app  # written by the program: kept
+    assert docx.Document(io.BytesIO(result)).paragraphs  # still a valid document

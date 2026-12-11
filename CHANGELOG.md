@@ -57,6 +57,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   person back. `restore` now stops and names the mappings when two give a placeholder different
   values, and restores in one pass. A mapping it cannot decrypt is skipped with a warning
   instead of stopping every restore; it fails only if a placeholder is then left.
+- `scrub` on a Word file left personal data in parts other than the text: the manager and
+  company properties, custom properties and custom XML, chart text, the people list of
+  comment authors, image alt text, document variables and content control names. Every XML
+  part of the file is now cleaned with the same rules; names of people (authors, manager,
+  company) are emptied or replaced, the program name is kept.
 
 ## [0.10.0] - 2026-12-10
 
