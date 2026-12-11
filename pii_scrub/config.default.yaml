@@ -128,8 +128,9 @@ hook_daemon_idle_minutes: 30
 hook_fallback: inprocess
 
 # The gateway refuses request bodies it does not know how to scrub (fail closed).
-# List path fragments ("<provider>/<path>") whose bodies may be forwarded raw,
-# e.g. endpoints you know carry no personal data:
+# List paths ("<provider>/<path>") whose bodies may be forwarded raw, e.g.
+# endpoints you know carry no personal data. Each covers the paths under it,
+# whole segments only (openai/v1/files/file-1, not openai/v1/filesX):
 #   passthrough_paths:
 #     - openai/v1/files
 passthrough_paths: []

@@ -89,9 +89,19 @@ def _check_binary(detect, config: Config, payload: dict, adapter) -> str | None:
 
 
 def _is_passthrough(config: Config, provider: str, path: str) -> bool:
-    """Whether an unscrubbable body may be forwarded raw (explicit opt-in)."""
-    full = f"{provider}/{path}"
-    return any(frag and frag in full for frag in config.passthrough_paths)
+    """Whether an unscrubbable body may be forwarded raw (explicit opt-in).
+
+    A listed ``<provider>/<path>`` is a path prefix, whole segments only: ``openai/v1/files``
+    covers ``openai/v1/files/file-1``, not ``openai/v1/filesX``. A path with a dot segment
+    or a ``%`` is never forwarded raw: it could resolve to another endpoint upstream."""
+    segments = [provider, *path.split("/")]
+    if any(s in (".", "..") or "%" in s for s in segments):
+        return False
+    for entry in config.passthrough_paths:
+        prefix = entry.strip("/").split("/")
+        if prefix != [""] and segments[: len(prefix)] == prefix:
+            return True
+    return False
 
 
 def build_app(
@@ -197,63 +207,68 @@ def build_app(
                     status_code=503,
                 )
             body = json.dumps(scrubbed, ensure_ascii=False).encode("utf-8")
-            map_key = mapping_store.save(mapping)
-            mapping = mapping_store.load(map_key)
 
-        # Forward the raw query string so multi-value params (and Gemini's ?key=)
-        # are preserved exactly.
-        url = f"{upstream.rstrip('/')}/{path}"
-        upstream_req = client.build_request(
-            request.method, url,
-            params=request.url.query or None, headers=req_headers, content=body,
-        )
+        streaming = False  # a stream deletes the mapping itself, once it has ended
         try:
-            upstream_resp = await client.send(upstream_req, stream=True)
-        except httpx.HTTPError as exc:
-            if map_key is not None:
-                mapping_store.delete(map_key)
-            return Response(f"pii-airlock: upstream request failed — {exc}", status_code=502)
+            if scrub_this:
+                map_key = mapping_store.save(mapping)
+                mapping = mapping_store.load(map_key)
 
-        resp_headers = {
-            k: v for k, v in upstream_resp.headers.items()
-            if k.lower() not in _DROP_RESPONSE_HEADERS
-        }
-        content_type = upstream_resp.headers.get("content-type", "")
-
-        # --- restore inbound: stream (SSE) ---
-        if scrub_this and content_type.startswith("text/event-stream"):
-            return StreamingResponse(
-                _restore_stream(
-                    upstream_resp,
-                    adapter,
-                    mapping,
-                    mapping_store=mapping_store,
-                    map_key=map_key,
-                ),
-                status_code=upstream_resp.status_code,
-                headers=resp_headers,
-                media_type="text/event-stream",
+            # Forward the raw query string so multi-value params (and Gemini's ?key=)
+            # are preserved exactly.
+            url = f"{upstream.rstrip('/')}/{path}"
+            upstream_req = client.build_request(
+                request.method, url,
+                params=request.url.query or None, headers=req_headers, content=body,
             )
-
-        # --- restore inbound: buffered (JSON, or Gemini's array stream) ---
-        try:
-            raw = await upstream_resp.aread()
-        except httpx.HTTPError as exc:
-            if map_key is not None:
-                mapping_store.delete(map_key)
-            return Response(f"pii-airlock: upstream response failed — {exc}", status_code=502)
-        finally:
-            await upstream_resp.aclose()
-        if scrub_this and "json" in content_type:
             try:
-                data = json.loads(raw)
-                data = adapter.restore_response(data, mapping.restore)
-                raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
-            except ValueError:
-                pass  # not JSON after all (e.g. an error page) — pass through
-        if map_key is not None:
-            mapping_store.delete(map_key)
-        return Response(raw, status_code=upstream_resp.status_code, headers=resp_headers)
+                upstream_resp = await client.send(upstream_req, stream=True)
+            except httpx.HTTPError as exc:
+                return Response(f"pii-airlock: upstream request failed — {exc}",
+                                status_code=502)
+
+            resp_headers = {
+                k: v for k, v in upstream_resp.headers.items()
+                if k.lower() not in _DROP_RESPONSE_HEADERS
+            }
+            content_type = upstream_resp.headers.get("content-type", "")
+
+            # --- restore inbound: stream (SSE) ---
+            if scrub_this and content_type.startswith("text/event-stream"):
+                response = StreamingResponse(
+                    _restore_stream(
+                        upstream_resp,
+                        adapter,
+                        mapping,
+                        mapping_store=mapping_store,
+                        map_key=map_key,
+                    ),
+                    status_code=upstream_resp.status_code,
+                    headers=resp_headers,
+                    media_type="text/event-stream",
+                )
+                streaming = True
+                return response
+
+            # --- restore inbound: buffered (JSON, or Gemini's array stream) ---
+            try:
+                raw = await upstream_resp.aread()
+            except httpx.HTTPError as exc:
+                return Response(f"pii-airlock: upstream response failed — {exc}",
+                                status_code=502)
+            finally:
+                await upstream_resp.aclose()
+            if scrub_this and "json" in content_type:
+                try:
+                    data = json.loads(raw)
+                    data = adapter.restore_response(data, mapping.restore)
+                    raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
+                except ValueError:
+                    pass  # not JSON after all (e.g. an error page) — pass through
+            return Response(raw, status_code=upstream_resp.status_code, headers=resp_headers)
+        finally:
+            if map_key is not None and not streaming:
+                mapping_store.delete(map_key)
 
     async def health(_request: Request) -> Response:
         return Response(json.dumps({"status": "ok", "languages": config.languages}),
