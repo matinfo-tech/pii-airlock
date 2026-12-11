@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -10,12 +11,13 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import NoReturn
 
 import typer
 
 from . import __version__, mapping_crypto
 from .config import Config, load_config
-from .formats import MissingExtra, get_handler_class
+from .formats import MissingExtra, Unreadable, get_handler_class
 from .mapping import ANY_TOKEN_RE, AmbiguousRestore, Mapping, merge_for_restore
 from .token_key import new_mapping
 
@@ -88,9 +90,19 @@ def _policy_tokenizer(config, mapping):
 
 
 def _read_input(file: Path | None, binary: bool) -> str | bytes:
-    if file is None:
-        return sys.stdin.buffer.read() if binary else sys.stdin.read()
-    return file.read_bytes() if binary else file.read_text(encoding="utf-8")
+    try:
+        if file is None:
+            return sys.stdin.buffer.read() if binary else sys.stdin.read()
+        return file.read_bytes() if binary else file.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        _cannot_read(file, "it is not UTF-8 text. `scrub` reads .docx and .pdf files, and "
+                           "any other file as UTF-8 text (.txt, .md, .csv, .tsv, .json...)")
+
+
+def _cannot_read(file: Path | None, why: str) -> NoReturn:
+    """One line and exit 1 for a file that is not what it should be: never a traceback."""
+    typer.echo(f"Cannot read {file.name if file else 'stdin'}: {why}.", err=True)
+    raise typer.Exit(code=1)
 
 
 def _write_output(out: Path | None, data: str | bytes) -> None:
@@ -168,6 +180,8 @@ def scrub(
     except MissingExtra as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from None
+    except Unreadable as exc:
+        _cannot_read(file, str(exc))
     except PolicyBlocked as exc:
         typer.echo(f"Not scrubbed, nothing written: {exc}.", err=True)
         raise typer.Exit(code=1) from None
@@ -250,22 +264,33 @@ def detect(
     file: Path | None = typer.Argument(None, help="Input file; omit to read stdin."),
     lang: str | None = typer.Option(None, "--lang", help="Languages, e.g. 'fr,en'."),
     threshold: float | None = typer.Option(None, "--threshold", help="Min confidence 0-1."),
+    as_json: bool = typer.Option(
+        False, "--json", help="A JSON list of {entity, start, end, score, text}."),
 ) -> None:
-    """Dry run: list detected PII entities and spans without changing the text."""
-    from .engine import ScrubEngine
+    """Dry run: list what `scrub` would replace, changing nothing. Exit 1 if anything is found."""
+    from .engine import ScrubEngine, _dedupe_overlaps
 
+    if file is not None and get_handler_class(file).reads_binary:
+        _cannot_read(file, "`detect` reads text only; `scrub FILE -o OUT` reads Word and "
+                           "PDF files")
     config = _build_config(lang, threshold)
-    engine = ScrubEngine(config)
     text = _read_input(file, binary=False)
     assert isinstance(text, str)
 
-    detections = engine.detect(text)
-    if not detections:
+    # As `scrub` replaces them: overlapping detections are one value.
+    found = _dedupe_overlaps(ScrubEngine(config).detect(text))
+    if as_json:
+        typer.echo(json.dumps([{"entity": d.entity_type, "start": d.start, "end": d.end,
+                                "score": d.score, "text": d.text(text)} for d in found],
+                              ensure_ascii=False))
+    elif not found:
         typer.echo("No PII detected.")
-        raise typer.Exit()
-    for d in sorted(detections, key=lambda x: x.start):
-        snippet = text[d.start : d.end].replace("\n", " ")
-        typer.echo(f"{d.entity_type:<16} {d.score:.2f}  [{d.start}:{d.end}]  {snippet!r}")
+    else:
+        for d in found:
+            snippet = d.text(text).replace("\n", " ")
+            typer.echo(f"{d.entity_type:<16} {d.score:.2f}  [{d.start}:{d.end}]  {snippet!r}")
+    if found:
+        raise typer.Exit(code=1)
 
 
 def _model_installed(model: str) -> bool:
@@ -622,6 +647,8 @@ def doctor() -> None:
         ("fail", "Settings", error) if error
         else ("ok", "Settings", str(USER_FILE)) if USER_FILE.is_file()
         else ("info", "Settings", f"defaults (no {USER_FILE})"),
+        _key_line(),
+        *_project_lines(),
         ("warn", "Fallback", "regex: names and places are not detected when the daemon is "
                              "down (hook_fallback: inprocess finds them)")
         if config.hook_fallback == "regex" else ("ok", "Fallback", config.hook_fallback),
@@ -652,6 +679,40 @@ def doctor() -> None:
 
     if failures:
         raise typer.Exit(code=1)
+
+
+def _key_line() -> tuple[str, str, str]:
+    """`doctor`'s line on the key behind placeholders and encrypted maps. Read here, not
+    through token_key, which would make one: a check changes nothing."""
+    from .token_key import key_path
+
+    path = key_path()
+    try:
+        size = len(path.read_bytes())
+    except FileNotFoundError:
+        return "info", "Key", f"none yet, made on first use ({path})"
+    except OSError as exc:
+        return "fail", "Key", f"cannot read {path}: {exc.strerror}"
+    if size != 32:
+        return "fail", "Key", (f"corrupt ({size} bytes, not 32): {path}. Deleting it makes a new "
+                               "one, and the maps made with this one can no longer be opened")
+    if os.name != "nt" and path.stat().st_mode & 0o077:
+        return "warn", "Key", f"other users can read it (chmod 600 {path})"
+    return "ok", "Key", str(path)
+
+
+def _project_lines() -> list[tuple[str, str, str]]:
+    """`doctor`'s line on the current project's settings, if it has some."""
+    from .project import config_path, find_project
+    from .trust import has_project_config, is_trusted
+
+    root = find_project()
+    if root is None or not has_project_config(root):
+        return []
+    if is_trusted(root):
+        return [("ok", "Project", f"{root} (trusted)")]
+    return [("warn", "Project", f"settings not trusted, only stricter ones apply "
+                                f"({config_path(root)}). Review them, then `pii-airlock trust`")]
 
 
 def _model_lines(config) -> tuple[str, list[tuple[str, str, str]]]:

@@ -28,6 +28,11 @@ class MissingExtra(RuntimeError):
         )
 
 
+class Unreadable(ValueError):
+    """The file is not the format its handler reads (corrupt, or another format renamed).
+    The message never quotes the file: a parser's error can hold its content."""
+
+
 class Handler:
     """Base format handler."""
 

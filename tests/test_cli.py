@@ -443,3 +443,134 @@ def test_scrub_of_a_pdf_names_the_pages_missing_from_the_output(tmp_path, monkey
     assert result.exit_code == 0, result.output
     assert "Not read, so not in the output: page 2." in result.output
     assert out.read_text().strip() == "Cover page"
+
+
+def _cli(tmp_path, monkeypatch, *args):
+    """Run the CLI in a guarded project with no model: the analyzer finds nothing."""
+    from types import SimpleNamespace
+
+    from typer.testing import CliRunner
+
+    from pii_scrub.engine import ScrubEngine
+
+    monkeypatch.setattr(ScrubEngine, "_analyzer", SimpleNamespace(analyze=lambda **_k: []))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    _guard(tmp_path, "languages: [en]\nmodels: {en: x}\n")
+    monkeypatch.chdir(tmp_path)
+    return CliRunner().invoke(cli.app, list(args))
+
+
+def _zip(*parts: str) -> bytes:
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        for part in parts:
+            z.writestr(part, "<x/>")
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("name,data", [
+    ("book.xlsx", _zip("xl/workbook.xml")),
+    ("deck.pptx", _zip("ppt/presentation.xml")),
+    ("photo.png", b"\x89PNG\r\n\x1a\n" + bytes(64)),
+    ("broken.docx", b"PK\x03\x04 not a zip"),
+    ("book.docx", _zip("xl/workbook.xml")),
+    ("broken.pdf", b"%PDF-1.7 no objects"),
+])
+@pytest.mark.parametrize("command", ["scrub", "detect"])
+def test_a_file_that_cannot_be_read_gives_one_line_and_exit_1(tmp_path, monkeypatch, name,
+                                                              data, command):
+    src, out = tmp_path / name, tmp_path / "out"
+    src.write_bytes(data)
+    args = [command, str(src)] + (["--no-map", "-o", str(out)] if command == "scrub" else [])
+    result = _cli(tmp_path, monkeypatch, *args)
+    assert result.exit_code == 1, result.output
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert f"Cannot read {name}:" in result.output and "Traceback" not in result.output
+    assert not out.exists()
+
+
+def _detect(tmp_path, monkeypatch, text, *extra):
+    from pii_scrub.engine import Detection, ScrubEngine
+
+    def detect(self, t, language=None, known=()):
+        i = t.find("Jean Dupont")
+        # A name and a deny-list term inside it: scrub replaces one span.
+        return [] if i < 0 else [Detection("PERSON", i, i + 11, 0.85),
+                                 Detection("CLIENT", i + 5, i + 11, 1.0)]
+
+    monkeypatch.setattr(ScrubEngine, "detect", detect)
+    src = tmp_path / "notes.txt"
+    src.write_text(text)
+    return _cli(tmp_path, monkeypatch, "detect", str(src), *extra)
+
+
+def test_detect_exits_1_with_one_line_per_replaced_value(tmp_path, monkeypatch):
+    result = _detect(tmp_path, monkeypatch, "call Jean Dupont today")
+    assert result.exit_code == 1
+    lines = result.output.strip().splitlines()
+    assert len(lines) == 1 and "'Jean Dupont'" in lines[0] and "[5:16]" in lines[0]
+
+
+def test_detect_json(tmp_path, monkeypatch):
+    import json
+
+    result = _detect(tmp_path, monkeypatch, "call Jean Dupont today", "--json")
+    assert result.exit_code == 1
+    assert json.loads(result.output) == [
+        {"entity": "CLIENT", "start": 5, "end": 16, "score": 1.0, "text": "Jean Dupont"}]
+
+
+@pytest.mark.parametrize("extra,output", [((), "No PII detected.\n"), (("--json",), "[]\n")])
+def test_detect_exits_0_when_nothing_is_found(tmp_path, monkeypatch, extra, output):
+    result = _detect(tmp_path, monkeypatch, "nothing to see", *extra)
+    assert (result.exit_code, result.output) == (0, output)
+
+
+def _doctor(monkeypatch) -> tuple[int, str]:
+    """(exit code, report) of `doctor` with the models and the gateway in place."""
+    out = _capture_echo(monkeypatch)
+    monkeypatch.setattr(cli, "_config_or_error", lambda: (_fake_config({"en": "m"}), None))
+    monkeypatch.setattr(cli, "_missing_proxy_deps", lambda: [])
+    monkeypatch.setattr(cli, "_model_installed", lambda model: True)
+    monkeypatch.setattr(cli, "_model_problem", lambda model: None)
+    monkeypatch.setattr(cli, "_daemon_status", lambda config: "not running")
+    code = 0
+    try:
+        cli.doctor()
+    except cli.typer.Exit as exc:
+        code = exc.exit_code
+    return code, unstyle("\n".join(t for t, _ in out))
+
+
+def test_doctor_reports_the_key_file(monkeypatch):
+    from pii_scrub.token_key import key_path
+
+    code, report = _doctor(monkeypatch)
+    assert code == 0 and "· Key: none yet, made on first use" in report
+    path = key_path()
+    path.parent.mkdir(parents=True)
+    path.write_bytes(bytes(32))
+    path.chmod(0o600)
+    assert f"✓ Key: {path}" in _doctor(monkeypatch)[1]
+    path.chmod(0o644)
+    code, report = _doctor(monkeypatch)
+    assert code == 0 and "! Key: other users can read it (chmod 600" in report
+    path.write_bytes(b"short")
+    code, report = _doctor(monkeypatch)
+    assert code == 1 and "✗ Key: corrupt (5 bytes, not 32)" in report
+
+
+def test_doctor_reports_a_project_that_is_not_trusted(project, monkeypatch):
+    from pii_scrub.project import config_path
+
+    code, report = _doctor(monkeypatch)
+    assert code == 0 and f"✓ Project: {project} (trusted)" in report
+    config_path(project).write_text("hook_on_error: open\n")  # as after a `git pull`
+    code, report = _doctor(monkeypatch)
+    assert code == 0
+    assert "! Project: settings not trusted, only stricter ones apply" in report
+    assert "`pii-airlock trust`" in report

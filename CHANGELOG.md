@@ -7,7 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `detect --json` prints what was found as a JSON list, for scripts.
+- `doctor` checks the key file (missing, damaged, readable by other users) and whether the
+  current project's settings are trusted.
+
 ### Changed
+
+- `detect` exits with code 1 when it finds personal data (0 when it finds none), and shows one
+  line per value `scrub` would replace: overlapping findings (`Marie-Claire` and
+  `Marie-Claire Dubois-Martin`) are no longer listed twice. It refuses a Word file or a PDF,
+  which it would have read as raw bytes, and points to `scrub`.
 
 - Long texts are checked much faster and with far less memory: 200 KB in 2.4 seconds instead
   of 11, and a 2 MB file in about 70 seconds and 1.7 GB instead of 3 minutes and 13 GB. With the
@@ -19,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `scrub`, `detect` and `restore` showed a Python traceback for an Excel or PowerPoint file, a
+  picture, or a damaged Word file or PDF. They now print one line (`Cannot read book.xlsx: it
+  is not UTF-8 text…`), write nothing and exit with code 1. The supported files are listed in
+  the docs.
 - A name in a table pasted as text was often missed or typed as a place: alone in a cell, `Petit`
   or `Garcia` has no context for the model. A column title (`Nom`, `Prénom`, `last_name`,
   `Date of birth`, `AVS`…) now types the values below it in CSV, TSV and Markdown tables and in

@@ -49,11 +49,19 @@ Details on where maps live and how they are protected: [Data handling](/referenc
 
 ## Which files work?
 
-| Type | Works | Notes |
+The extension picks how a file is read (`--format` forces one):
+
+| Extension | Read as | Notes |
 |---|---|---|
-| Plain text, CSV, JSON | Always | In JSON, whole numbers of 7 digits or more are checked with their key (`"phone": 33612345678`); one found to be personal becomes a placeholder string. |
-| Word `.docx` | Needs the `docx` extra | Changed paragraphs lose inline formatting such as a bold word in the middle. |
-| PDF | Needs the `pdf` extra | Text only. You get cleaned text, not a new PDF. |
+| `.csv`, `.tsv` | Table | A column title (`Nom`, `email`) types the values below it. |
+| `.json` | JSON | Whole numbers of 7 digits or more are checked with their key (`"phone": 33612345678`); one found to be personal becomes a placeholder string. |
+| `.docx` | Word | Changed paragraphs lose inline formatting such as a bold word in the middle. |
+| `.pdf` | PDF | Text only. You get cleaned text, not a new PDF. |
+| Any other (`.txt`, `.md`, `.log`…), or standard input | UTF-8 text | |
+
+Other binary files (Excel `.xlsx`, PowerPoint `.pptx`, pictures, old `.doc`) are not supported. `scrub` stops
+with one line, such as `Cannot read book.xlsx: it is not UTF-8 text…`, writes nothing and exits with code 1. So
+does a Word file or PDF that is damaged, or another format renamed. Export a spreadsheet as CSV first.
 
 In a Word file, every part is cleaned, not only the text you see: headers and footers, notes, comments, tracked
 changes, charts, image alt text, link targets, custom XML and the document properties. Author, manager and company
@@ -85,8 +93,6 @@ pii-airlock scrub contract.docx -o contract.clean.docx
 pii-airlock scrub scan.pdf > scan.clean.txt
 ```
 
-Install the extras from [Install](/guide/install#optional-extras).
-
 ## See what it would hide first
 
 ```bash
@@ -94,11 +100,16 @@ pii-airlock detect notes.txt
 ```
 
 ```text
-PERSON           0.85  [9:21]    'Jean Dupont'
-EMAIL_ADDRESS    0.99  [24:38]   'jean@acme.fr'
+PERSON           0.85  [9:20]  'Jean Dupont'
+EMAIL_ADDRESS    1.00  [24:36]  'jean@acme.fr'
 ```
 
-Nothing is changed. The number is the confidence from 0 to 1.
+Nothing is changed. Each line is one value `scrub` would replace: findings that overlap (a first name and the full
+name) are shown as one. The number is the confidence from 0 to 1.
+
+`detect` exits with code 1 when it finds something and 0 when it finds nothing, so a script or a git hook can use
+it. `--json` prints the same list as JSON (`entity`, `start`, `end`, `score`, `text`). It reads text; for a Word
+file or a PDF, use `scrub`.
 
 ## Useful options
 
