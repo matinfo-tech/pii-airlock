@@ -11,13 +11,14 @@ import hashlib
 import ipaddress
 import re
 import threading
+import unicodedata
 from collections import Counter, OrderedDict
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
 from typing import TypeVar
 
-from . import langguess, structure
+from . import langguess, nfc, structure
 from . import models as model_store
 from .config import Config, load_config
 from .mapping import Mapping
@@ -177,8 +178,15 @@ class ScrubEngine:
         """
         if not text.strip():
             return []
+        view = nfc.composed(text)
+        if view is not None:
+            # Accents written as separate marks ("He\u0301le\u0300ne", from macOS file
+            # names): detect on the composed text, report spans of this one.
+            composed, origin = view
+            return [Detection(d.entity_type, *nfc.span(origin, d.start, d.end), d.score)
+                    for d in self.detect(composed, language, known)]
         found = self._analyze(text, language)
-        found += self._propagate(text, found, known)
+        found += self._propagate(text, found, nfc.values(known))
         return self._policy(text, found) + self._rules.match(text)
 
     def _propagate(self, text: str, found: list[Detection],
@@ -633,9 +641,39 @@ def _propagate(
     return out
 
 
+# Words of a list term: spaces, "_" and "-" between them are one separator.
+_TERM_SEPARATOR = re.compile(r"[\s_-]+")
+
+
 def _term_re(term: str) -> re.Pattern:
-    """Whole-word, case-insensitive match of a literal term."""
-    return re.compile(r"(?<!\w)" + re.escape(str(term).strip()) + r"(?!\w)", re.IGNORECASE)
+    """Whole-word, case-insensitive match of a list term, whatever its accents and
+    separators: "Hélène Lefèvre" matches "Helene Lefevre", and "Jean Dupont" matches
+    "Jean_Dupont_CV.pdf". Text is already composed (NFC) when it gets here."""
+    words = _TERM_SEPARATOR.split(_strip_accents(str(term).strip()))
+    body = r"[\s_-]+".join("".join(_letter(c) for c in word) for word in words if word)
+    return re.compile(r"(?<![^\W_])" + body + r"(?![^\W_])", re.IGNORECASE)
+
+
+def _strip_accents(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", text)
+                   if not unicodedata.combining(c))
+
+
+def _letter(c: str) -> str:
+    variants = _accented().get(c.lower())
+    return f"[{re.escape(c)}{variants}]" if variants else re.escape(c)
+
+
+@lru_cache(maxsize=1)
+def _accented() -> dict[str, str]:
+    """Base letter -> its accented forms in the Latin blocks: "e" -> "éèêëēĕėęě..."."""
+    out: dict[str, str] = {}
+    for code in [*range(0xC0, 0x250), *range(0x1E00, 0x1F00)]:
+        c = chr(code)
+        base = _strip_accents(c).lower()
+        if len(base) == 1 and base.isascii() and base.isalpha() and base != c.lower():
+            out[base] = out.get(base, "") + c
+    return out
 
 
 def apply_detections(

@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dropped the terms it held, and they left the machine. Unknown settings, values that are not
   one of the choices and wrong types are now reported with the file, the line and the closest
   valid name; the hooks fail closed until it is fixed.
+- `allow_list` and `deny_list` terms only matched with the same accents and separators:
+  `Hélène` did not match `Helene`, and `Jean Dupont` did not match `Jean_Dupont_CV.pdf`. Terms
+  now match whatever the accents, and spaces, `_` and `-` between words are the same.
 - A single word where a list is expected (`languages: en`, `allow_list: Acme`, a deny label
   with one term) was split into letters. It is now a list of that word.
 - `doctor` and `status` crashed with a traceback on a broken settings file, although the hooks
@@ -59,6 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   other stayed in clear: a `deny_list` term inside a name gave `Jean <CLIENT_1>`, and a phone
   number gave `+39 <UK_NHS_1>`. Overlapping detections are now replaced as one span covering
   them all. On the test corpus, phone numbers fully hidden went from 79% to 100%.
+- A name with accents written as separate marks (decomposed Unicode: macOS file names, some
+  copy-paste) was not detected, so `Hélène Lefèvre` left the machine in clear. Text is now read
+  in its composed form, and only the name is replaced: the rest keeps its exact bytes.
 - A `custom_patterns` entry with a `score` above 1, below 0 or not a number is refused with a
   clear error, like an invalid `regex`.
 - With `binary_parts: allow`, a long text with no spaces (a tab-separated table, a list with one

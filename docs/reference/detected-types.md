@@ -89,6 +89,10 @@ groups (`4111.1111.1111.1111`), and base64 that decodes to personal data. The
 disguised text as written is what gets replaced. Only text that contains such a disguise is analysed a
 second time, so clean text costs nothing extra.
 
+Accents written as separate marks (decomposed Unicode, as in macOS file names and some copy-paste) are read
+as the letters they form, so `Hélène` is found either way. Only the name is replaced: the rest of the text
+keeps its exact bytes.
+
 ## Ignored by default
 
 These fire on almost every date, web link and id in logs, so they are off unless you ask:

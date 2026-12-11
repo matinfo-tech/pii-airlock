@@ -16,6 +16,10 @@ custom_patterns:
   - {entity: CONTRACT_ID, regex: 'CT-\d{6}'}
 ```
 
+List terms match whole words, whatever the case, the accents and the separators: `Project Phoenix` also
+matches `PROJECT PHOENIX`, `project_phoenix` or `Project-Phoenix`, and a term `Hélène Lefèvre` also matches
+`Helene Lefevre`. A term is not found inside a longer word: `Rossi` does not match `Rossini`.
+
 `custom_patterns` hides anything that matches a regular expression. The example hides contract numbers
 like `CT-123456`, under the label `CONTRACT_ID`.
 

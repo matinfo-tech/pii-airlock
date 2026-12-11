@@ -470,3 +470,59 @@ def test_presidio_nhs_recognizer_is_replaced_by_the_keyword_rule():
 
     registry = _build_registry(["en"], None)
     assert not [r for r in registry.recognizers if "UK_NHS" in r.supported_entities]
+
+
+def test_a_name_in_decomposed_unicode_is_found_and_the_rest_kept_byte_for_byte():
+    import unicodedata
+
+    eng = _engine_finding("Hélène Lefèvre")  # the model reads composed text only
+    text = unicodedata.normalize("NFD", "Le dossier de Hélène Lefèvre est prêt.")
+    m = Mapping()
+    out = eng.scrub(text, m)
+    assert out == unicodedata.normalize("NFD", "Le dossier de ") + "<PERSON_1>" + \
+        unicodedata.normalize("NFD", " est prêt.")
+    assert m.restore(out) == text
+
+
+def test_a_value_found_in_one_form_is_found_in_the_other():
+    import unicodedata
+
+    eng = _engine_finding("Hélène Lefèvre")
+    nfd = unicodedata.normalize("NFD", "Lefèvre")
+    found = eng.detect(f"Signed: {nfd}", known=[("PERSON", "Hélène Lefèvre")])
+    assert [(d.entity_type, d.text(f"Signed: {nfd}")) for d in found] == [("PERSON", nfd)]
+
+
+@pytest.mark.parametrize("term, text", [
+    ("Hélène Lefèvre", "Call Helene Lefevre today"),        # accents
+    ("Helene Lefevre", "Call HÉLÈNE LEFÈVRE today"),
+    ("Hélène Lefèvre", "Call Hélène Lefèvre today"),  # decomposed
+    ("Jean Dupont", "Open Jean_Dupont_CV.pdf"),             # "_" as in a file name
+    ("Jean Dupont", "Jean\n  Dupont signed"),               # a line break
+    ("Jean-Pierre Roux", "Jean Pierre Roux signed"),
+])
+def test_deny_list_terms_match_across_accents_and_separators(term, text):
+    from pii_scrub.config import Config
+
+    eng = ScrubEngine(Config(languages=["en"], builtin_recognizers=False,
+                             deny_list={"CLIENT": [term]}))
+    eng.__dict__["_analyzer"] = __import__("types").SimpleNamespace(analyze=lambda **_k: [])
+    assert [d.entity_type for d in eng.detect(text)] == ["CLIENT"]
+
+
+def test_a_deny_list_term_is_still_a_whole_word():
+    from pii_scrub.config import Config
+
+    eng = ScrubEngine(Config(languages=["en"], builtin_recognizers=False,
+                             deny_list={"CLIENT": ["Rossi"]}))
+    eng.__dict__["_analyzer"] = __import__("types").SimpleNamespace(analyze=lambda **_k: [])
+    assert eng.detect("Rossini and Rossiter") == []
+
+
+def test_allow_list_terms_match_across_accents():
+    from pii_scrub.config import Config
+
+    eng = _engine_finding("Zoé Café")
+    eng.config = Config(languages=["en"], builtin_recognizers=False, allow_list=["Zoe Cafe"])
+    eng.__dict__.pop("_rules", None)
+    assert eng.detect("Lunch at Zoé Café") == []
