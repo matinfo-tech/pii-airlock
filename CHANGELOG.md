@@ -52,6 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   other stayed in clear: a `deny_list` term inside a name gave `Jean <CLIENT_1>`, and a phone
   number gave `+39 <UK_NHS_1>`. Overlapping detections are now replaced as one span covering
   them all. On the test corpus, phone numbers fully hidden went from 79% to 100%.
+- A name with accents written as separate marks (decomposed Unicode: macOS file names, some
+  copy-paste) was not detected, so `Hélène Lefèvre` left the machine in clear. Text is now read
+  in its composed form, and only the name is replaced: the rest keeps its exact bytes.
 - A `custom_patterns` entry with a `score` above 1, below 0 or not a number is refused with a
   clear error, like an invalid `regex`.
 - With `binary_parts: allow`, a long text with no spaces (a tab-separated table, a list with one

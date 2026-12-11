@@ -31,6 +31,7 @@
 {"id":"fr-meeting","lang":"fr","text":"Sophie Laurent et Thomas Bernard rencontreront le client à Paris la semaine prochaine.","pii":[["PERSON","Sophie Laurent"],["PERSON","Thomas Bernard"],["LOCATION","Paris"]]}
 {"id":"fr-ticket","lang":"fr","text":"Ticket 8821 : la cliente Camille Moreau (camille.moreau@courrier.example.fr) ne peut plus se connecter depuis Marseille.","pii":[["PERSON","Camille Moreau"],["EMAIL_ADDRESS","camille.moreau@courrier.example.fr"],["LOCATION","Marseille"]]}
 {"id":"fr-password","lang":"fr","text":"Dans le fichier de config, mets mot de passe puis password: Xk9#mP2vLq8z pour la base de test.","pii":[["SECRET","Xk9#mP2vLq8z"]]}
+{"id": "fr-nfd-names", "lang": "fr", "text": "Le dossier de Hélène Lefèvre est prêt, envoie-le à Benoît Gérard.", "pii": [["PERSON", "Hélène Lefèvre"], ["PERSON", "Benoît Gérard"]]}
 {"id":"fr-clean-prose","lang":"fr","text":"Le rapport trimestriel montre une croissance de douze pour cent grâce à une forte demande.","pii":[]}
 {"id":"fr-clean-code","lang":"fr","text":"Lance git rebase main puis corrige les conflits dans src/app.py avant de pousser.","pii":[]}
 {"id":"fr-clean-version","lang":"fr","text":"Passe à la version 2.4.1 puis redémarre le service sur le port 8080.","pii":[]}

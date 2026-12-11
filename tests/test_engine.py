@@ -470,3 +470,24 @@ def test_presidio_nhs_recognizer_is_replaced_by_the_keyword_rule():
 
     registry = _build_registry(["en"], None)
     assert not [r for r in registry.recognizers if "UK_NHS" in r.supported_entities]
+
+
+def test_a_name_in_decomposed_unicode_is_found_and_the_rest_kept_byte_for_byte():
+    import unicodedata
+
+    eng = _engine_finding("Hélène Lefèvre")  # the model reads composed text only
+    text = unicodedata.normalize("NFD", "Le dossier de Hélène Lefèvre est prêt.")
+    m = Mapping()
+    out = eng.scrub(text, m)
+    assert out == unicodedata.normalize("NFD", "Le dossier de ") + "<PERSON_1>" + \
+        unicodedata.normalize("NFD", " est prêt.")
+    assert m.restore(out) == text
+
+
+def test_a_value_found_in_one_form_is_found_in_the_other():
+    import unicodedata
+
+    eng = _engine_finding("Hélène Lefèvre")
+    nfd = unicodedata.normalize("NFD", "Lefèvre")
+    found = eng.detect(f"Signed: {nfd}", known=[("PERSON", "Hélène Lefèvre")])
+    assert [(d.entity_type, d.text(f"Signed: {nfd}")) for d in found] == [("PERSON", nfd)]

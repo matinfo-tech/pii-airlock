@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from functools import cached_property, lru_cache
 from typing import TypeVar
 
-from . import langguess, structure
+from . import langguess, nfc, structure
 from . import models as model_store
 from .config import Config, load_config
 from .mapping import Mapping
@@ -177,8 +177,15 @@ class ScrubEngine:
         """
         if not text.strip():
             return []
+        view = nfc.composed(text)
+        if view is not None:
+            # Accents written as separate marks ("He\u0301le\u0300ne", from macOS file
+            # names): detect on the composed text, report spans of this one.
+            composed, origin = view
+            return [Detection(d.entity_type, *nfc.span(origin, d.start, d.end), d.score)
+                    for d in self.detect(composed, language, known)]
         found = self._analyze(text, language)
-        found += self._propagate(text, found, known)
+        found += self._propagate(text, found, nfc.values(known))
         return self._policy(text, found) + self._rules.match(text)
 
     def _propagate(self, text: str, found: list[Detection],
