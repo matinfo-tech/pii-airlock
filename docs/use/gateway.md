@@ -122,6 +122,8 @@ in [Settings](/reference/settings).
 - Text files sent inline as base64 (a `text/plain` document, a CSV part) are decoded, cleaned and re-encoded,
   also when no type is given. A long text with no spaces, such as a tab-separated table or a list, is cleaned
   as text: it counts as base64 only when it is one block that decodes.
+- A chat participant's name (OpenAI `messages[].name`, such as `Jean_Dupont`) is cleaned as the words it
+  stands for and sent in the form the API accepts (`PERSON_1`). A label such as `example_user` is kept.
 - Not cleaned: protocol fields the provider checks (model, role, type, ids, tool names, signatures such as
   Gemini's `thoughtSignature`), and
   credentials meant for the provider (an MCP server's `authorization_token`).

@@ -66,6 +66,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Claude could run `pii-airlock restore` or `pii-airlock detect` in a shell and read the real
+  values they print. The hook now always blocks both; you run them in your own terminal.
+- Gateway: the name of an OpenAI chat participant (`messages[].name`, such as `Jean_Dupont`)
+  was sent without a check. It is now cleaned as the words it stands for and sent as
+  `PERSON_1`, a form the API accepts.
 - A repository could turn the hooks off for whoever cloned it: a `.pii-airlock/off` file
   committed with it paused the project. A pause (`pii-airlock off`) is now kept in your state
   directory, `~/.local/state/pii-airlock/`, like trust decisions; a file in the project is

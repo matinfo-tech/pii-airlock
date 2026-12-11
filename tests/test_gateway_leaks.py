@@ -41,6 +41,11 @@ class Map(dict):
     protocol object again."""
 
 
+class Said(str):
+    """A structural key's value the model reads as words (a chat participant's name): it
+    must be scrubbed."""
+
+
 def _named_like_structure() -> dict:
     """One value under every structural key name, as a tool author might use them."""
     return {key: f"{key} value" for key in sorted(STRUCTURAL_KEYS)}
@@ -70,7 +75,7 @@ OPENAI_CHAT = {
     "messages": [
         {"role": "developer", "content": "developer prompt"},
         {"role": "system", "content": [{"type": "text", "text": "system part"}]},
-        {"role": "user", "name": "participant", "content": [
+        {"role": "user", "name": Said("participant"), "content": [
             {"type": "text", "text": "user text"},
             {"type": "image_url", "image_url": {"url": "https://example.com/a.png",
                                                 "detail": "high"}},
@@ -249,7 +254,8 @@ def _plant(value, counter, path="", data=False):
         free = data or isinstance(value, Map)
         out = {}
         for k, v in value.items():
-            if k in STRUCTURAL_KEYS and isinstance(v, str) and not free:
+            if k in STRUCTURAL_KEYS and isinstance(v, str) and not isinstance(v, Said) \
+                    and not free:
                 out[k] = v
                 continue
             v, p = _plant(v, counter, f"{path}.{k}", data)
