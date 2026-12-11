@@ -7,6 +7,9 @@ derandomised, so a failure shows up the same way on every machine.
 
 from __future__ import annotations
 
+import csv
+import io
+import json
 import os
 import re
 from itertools import pairwise
@@ -17,6 +20,7 @@ from hypothesis import strategies as st
 
 from pii_scrub.config import Config
 from pii_scrub.engine import Detection, ScrubEngine, _dedupe_overlaps
+from pii_scrub.formats.csv_json import CsvHandler, JsonHandler, _delimiter, _records
 from pii_scrub.mapping import Mapping
 from pii_scrub.structure import TechnicalSpans
 
@@ -173,3 +177,58 @@ def test_resolved_overlaps_hide_every_detected_character(found):
     assert all(a.end <= b.start for a, b in pairwise(kept))
     assert all(k.score == max(d.score for d in found if k.start <= d.start and d.end <= k.end)
                for k in kept)
+
+
+# --- files: a scrubbed CSV or JSON file differs only where a value was replaced --------
+
+csv_texts = st.text(alphabet='ab ,;\t|"\r\né', max_size=40)
+
+
+def _grows(value: str) -> str:
+    """A scrubber whose replacement holds every character a CSV cell may need quoted."""
+    return value.replace("a", 'x"y,;\t|\n')
+
+
+@given(text=csv_texts, delim=st.sampled_from(",;\t|"))
+def test_csv_cells_are_read_as_the_csv_module_reads_them(text, delim):
+    expected = list(csv.reader(io.StringIO(text, newline=""), delimiter=delim))
+    assert [[cell.value for cell in row] for row in _records(text, delim)] == expected
+
+
+@given(text=csv_texts)
+def test_a_scrubbed_csv_reads_as_the_original_with_each_cell_scrubbed(text):
+    out = CsvHandler(text).scrub(_grows)
+    delim = _delimiter(text)
+    assert CsvHandler(text).scrub(lambda value: value) == text
+
+    def read(t: str) -> list[list[str]]:
+        return list(csv.reader(io.StringIO(t, newline=""), delimiter=delim))
+
+    assert read(out) == [[_grows(value) for value in row] for row in read(text)]
+
+
+json_values = st.recursive(
+    st.none() | st.booleans() | st.integers() | st.floats(allow_nan=False) | st.text(),
+    lambda inner: st.lists(inner, max_size=4) | st.dictionaries(st.text(max_size=5), inner,
+                                                                max_size=4),
+    max_leaves=12)
+
+
+def _scrubbed(data):
+    if isinstance(data, str):
+        return _grows(data)
+    if isinstance(data, list):
+        return [_scrubbed(item) for item in data]
+    if isinstance(data, dict):
+        return {_grows(k): _scrubbed(v) for k, v in data.items()}
+    return data
+
+
+@given(data=json_values, indent=st.sampled_from([None, 0, 2, 4, "\t"]),
+       ascii_only=st.booleans(), compact=st.booleans())
+def test_a_json_file_is_changed_only_where_a_value_is_replaced(data, indent, ascii_only,
+                                                               compact):
+    raw = json.dumps(data, indent=indent, ensure_ascii=ascii_only,
+                     separators=(",", ":") if compact else None)
+    assert JsonHandler(raw).scrub(lambda value: value) == raw
+    assert json.loads(JsonHandler(raw).scrub(_grows)) == _scrubbed(data)

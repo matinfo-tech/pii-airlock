@@ -236,6 +236,36 @@ def test_header_profiled_csv_columns_obey_entity_actions(tmp_path, monkeypatch):
     assert "jean@acme.fr" not in (tmp_path / "m.json").read_text()
 
 
+@pytest.mark.parametrize("name,raw", [
+    ("p.csv", b"id;email\r\n1;jean@acme.fr\r\n"),
+    ("p.json", b'{\r\n    "email": "jean@acme.fr",\r\n    "n": 1.10\r\n}\r\n'),
+    ("notes.txt", b"mail jean@acme.fr\nthen call\n"),
+], ids=["csv-crlf", "json-crlf", "text-lf"])
+def test_scrub_then_restore_gives_back_the_file_byte_for_byte(tmp_path, monkeypatch, name, raw):
+    from typer.testing import CliRunner
+
+    def analyze(text, language, entities):
+        i = text.find("jean@acme.fr")
+        return [] if i < 0 else [SimpleNamespace(entity_type="EMAIL_ADDRESS", start=i,
+                                                 end=i + 12, score=1.0)]
+
+    monkeypatch.setattr("pii_scrub.engine.ScrubEngine._analyzer", SimpleNamespace(analyze=analyze))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    _guard(tmp_path, "languages: [en]\nmodels: {en: x}\n")
+    monkeypatch.chdir(tmp_path)
+    src, out, back = tmp_path / name, tmp_path / f"out-{name}", tmp_path / f"back-{name}"
+    src.write_bytes(raw)
+    mapping = str(tmp_path / "m.json")
+    result = CliRunner().invoke(cli.app, ["scrub", str(src), "--map", mapping, "-o", str(out)])
+    assert result.exit_code == 0, result.output
+    scrubbed = out.read_bytes()
+    assert b"jean@acme.fr" not in scrubbed
+    assert scrubbed.count(b"\r\n") == raw.count(b"\r\n")  # line endings as they were
+    result = CliRunner().invoke(cli.app, ["restore", str(out), "--map", mapping, "-o", str(back)])
+    assert result.exit_code == 0, result.output
+    assert back.read_bytes() == raw
+
+
 def _scrub_email(tmp_path, monkeypatch, *extra):
     """Run `scrub` on a one-email file with the analyzer stubbed; returns the paths."""
     from types import SimpleNamespace

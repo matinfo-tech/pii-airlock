@@ -19,7 +19,8 @@ from typing import Any
 _MIN_PERSONAL = 10 ** 6  # 7 digits
 
 
-def _candidate(value: Any) -> bool:
+def candidate(value: Any) -> bool:
+    """Whether a JSON value is a number long enough to be personal."""
     return (isinstance(value, int) and not isinstance(value, bool)
             and abs(value) >= _MIN_PERSONAL)
 
@@ -30,16 +31,21 @@ def scrub_numbers(data: Any, scrub: Callable[[str], str]) -> Any:
     _collect(data, None, found)
     if not found:
         return data
+    return _replace(data, iter(personal_numbers(found, scrub)))
+
+
+def personal_numbers(found: list[tuple[str | None, int]],
+                     scrub: Callable[[str], str]) -> list[int | str]:
+    """For each (key, number) candidate: the number, or the placeholder that replaces it."""
     lines = [str(n) if key is None else f"{' '.join(key.split())}: {n}" for key, n in found]
     out = scrub("\n".join(lines)).split("\n")
     if len(out) != len(lines):  # a replacement took a line break: one line at a time
         out = [scrub(line) for line in lines]
-    results = (_value(n, line) for (_, n), line in zip(found, out, strict=True))
-    return _replace(data, results)
+    return [_value(n, line) for (_, n), line in zip(found, out, strict=True)]
 
 
 def _collect(data: Any, key: str | None, found: list[tuple[str | None, int]]) -> None:
-    if _candidate(data):
+    if candidate(data):
         found.append((key, data))
     elif isinstance(data, list):
         for item in data:
@@ -57,7 +63,7 @@ def _value(number: int, line: str) -> int | str:
 
 def _replace(data: Any, results: Iterator[int | str]) -> Any:
     """`data` with its candidates taken from `results`, in the order _collect found them."""
-    if _candidate(data):
+    if candidate(data):
         return next(results)
     if isinstance(data, list):
         return [_replace(item, results) for item in data]
