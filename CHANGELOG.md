@@ -66,6 +66,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Gateway: an entry of `passthrough_paths` matched anywhere in the path, so `files` also let
+  `openai/v1/filesX` or `openai/v1/uploads/files` through unchecked. An entry is now a path
+  prefix written `<provider>/<path>` (`openai/v1/files`), whole segments only, and a path with
+  `..` or `%` is never forwarded raw. If you listed a bare fragment such as `files`, write the
+  full path.
+- Gateway: when restoring a reply failed (a reply nested too deep to read), the request's
+  mapping stayed on disk with the file backend. It is now always deleted.
 - Claude could run `pii-airlock restore` or `pii-airlock detect` in a shell and read the real
   values they print. The hook now always blocks both; you run them in your own terminal.
 - Gateway: the name of an OpenAI chat participant (`messages[].name`, such as `Jean_Dupont`)

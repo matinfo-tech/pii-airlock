@@ -279,6 +279,23 @@ def test_proxy_uses_injected_mapping_store():
     assert store.deleted == 1
 
 
+def test_the_mapping_is_deleted_when_restoring_the_reply_fails():
+    """A reply that breaks the restore (nested too deep for the JSON parser) ends in a
+    server error; the request's mapping must not stay behind."""
+    store = CountingStore()
+    deep = b"[" * 100_000 + b"]" * 100_000
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": "application/json"}, content=deep)
+
+    app = build_app(engine=FakeEngine(), mapping_store=store,
+                    client=httpx.AsyncClient(transport=httpx.MockTransport(upstream)))
+    with pytest.raises(RecursionError):
+        _client(app).post("/openai/v1/chat/completions", json={
+            "model": "x", "messages": [{"role": "user", "content": "call Alice"}]})
+    assert (store.saved, store.deleted) == (1, 1)
+
+
 def _app_cfg(handler, **config):
     from pii_scrub.config import Config
 
@@ -367,6 +384,28 @@ def test_passthrough_paths_opt_in_forwards_raw():
     resp = client.post("/openai/v1/files", content=b"raw bytes")
     assert resp.status_code == 200
     assert sent["body"] == b"raw bytes"
+
+
+@pytest.mark.parametrize("path,forwarded", [
+    ("/openai/v1/files", True),
+    ("/openai/v1/files/", True),
+    ("/openai/v1/files/file-1/content", True),
+    ("/openai/v1/filesX", False),
+    ("/openai/v1/uploads/files", False),
+    ("/openai/v1/files/../audio/transcriptions", False),
+    ("/openai/v1/files/%2E%2E/audio/transcriptions", False),
+    ("/openai/v1/files/%252E%252E/audio/transcriptions", False),
+    ("/anthropic/v1/files", False),
+])
+def test_passthrough_paths_match_whole_segments_from_the_start(path, forwarded):
+    """`<provider>/<path>` is a path prefix: whole segments, and never a path that
+    could resolve to another endpoint."""
+    def upstream(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"ok": True})
+
+    client = _client(_app_cfg(upstream, passthrough_paths=["openai/v1/files", "files"]))
+    resp = client.post(path, content=b"raw bytes")
+    assert (resp.status_code == 200) is forwarded, resp.status_code
 
 
 def test_unparseable_generation_body_is_refused():

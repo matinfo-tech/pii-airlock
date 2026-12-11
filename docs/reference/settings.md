@@ -78,7 +78,7 @@ See [Placeholders explained](/customize/placeholders).
 | Setting | Default | Meaning |
 |---|---|---|
 | `binary_parts` | `scan` | Images, audio and files inside a gateway request. `scan`: PDF and Word text is checked and the request refused if it holds personal data, or a part that cannot be read (a scanned page, a spreadsheet inside it); images and audio are forwarded with a warning; other files are refused. `block`: refuse every one. `allow`: forward all unchecked. |
-| `passthrough_paths` | `[]` | Path fragments forwarded without cleaning. Use only when you are sure they carry no personal data. |
+| `passthrough_paths` | `[]` | Gateway paths whose body is forwarded without cleaning, written `<provider>/<path>` (`openai/v1/files`). Each one covers that path and the paths under it, whole segments only (`openai/v1/files/file-1`, not `openai/v1/filesX`). A path with `..` or `%` is never forwarded raw. Use only when you are sure they carry no personal data. |
 | `mapping_backend` | `memory` | `memory` keeps nothing on disk. `file` stores mappings, encrypted. |
 | `mapping_dir` | | Folder for the `file` backend |
 | `mapping_encryption` | `true` | Set `false` only for debugging |
