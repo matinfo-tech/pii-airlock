@@ -55,6 +55,11 @@ python3 -m venv .venv
   `pytest -m eval tests/e2e` runs the gateway and the hooks with whichever of the two model
   sets is installed.
   A weekly job also gates the GLiNER backend (`--backend gliner`, needs `pii-airlock[gliner]`).
+- Dependencies: CI installs only from the hash-pinned files in `requirements/`, so a
+  changed or hijacked release on PyPI cannot reach it. After changing a dependency in
+  `pyproject.toml`, run `scripts/lock.sh` (needs [uv](https://docs.astral.sh/uv/)) and
+  commit the result; `scripts/lock.sh --upgrade` moves every pin to the latest release.
+  CI fails (`pip check`) when `pyproject.toml` needs something the lock lacks.
 - Tests stub Presidio/spaCy, so they need no model download and no network.
 - Keep new code lint-clean and add tests for new behavior.
 - Match the surrounding style (type hints, `from __future__ import annotations`,

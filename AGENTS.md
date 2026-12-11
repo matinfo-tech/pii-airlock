@@ -42,6 +42,8 @@ cd docs && npm ci && npm run build   # build the docs site, must pass when docs 
   in tests and examples.
 - **Fail closed.** If detection or a payload cannot be handled, deny or refuse. Do not silently forward.
 - **Add a test** for every behaviour change. Detection changes also need a labeled case in `tests/eval/corpus.jsonl`.
+- **Dependencies.** CI installs from the hash-pinned `requirements/*.txt`. After changing a dependency in
+  `pyproject.toml`, run `scripts/lock.sh` and commit `requirements/` with it.
 - **Version bumps** touch `pyproject.toml`, `pii_scrub/__init__.py` and `plugins/pii-airlock/.claude-plugin/plugin.json`
   together (a test checks all three).
 - **Types.** `mypy` must pass. Prefer a precise type or a narrowing check to `# type: ignore`.
