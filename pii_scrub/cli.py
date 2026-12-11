@@ -10,8 +10,9 @@ import sys
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 
 import typer
 
@@ -312,7 +313,7 @@ def _download_gliner(model: str) -> None:
     typer.echo("Done.", err=True)
 
 
-def _configured_models(config: object) -> list[str]:
+def _configured_models(config: Config) -> list[str]:
     return [config.models[lc] for lc in config.languages if lc in config.models]
 
 
@@ -390,6 +391,13 @@ _MARKS = {
     "absent": ("·", "yellow"),
     "ready": ("✨", "green"),
 }
+_NAME_STYLES: dict[str, dict[str, Any]] = {
+    "ok": {"bold": True},
+    "fail": {"bold": True},
+    "warn": {"fg": "bright_yellow"},
+    "info": {"fg": "yellow"},
+    "absent": {"fg": "yellow", "dim": True},
+}
 
 
 def _line(state: str, name: str, detail: str = "", indent: int = 2) -> str:
@@ -403,13 +411,7 @@ def _line(state: str, name: str, detail: str = "", indent: int = 2) -> str:
     # Only the one wanted: click turns dim=False into "normal intensity", which drops bold.
     weight = {"dim": True} if state == "absent" else {"bold": True}
     line = " " * indent + typer.style(mark, fg=colour, **weight) + " "
-    text_style: dict = {
-        "ok": {"bold": True},
-        "fail": {"bold": True},
-        "warn": {"fg": "bright_yellow"},
-        "info": {"fg": "yellow"},
-        "absent": {"fg": "yellow", "dim": True},
-    }[state]
+    text_style = _NAME_STYLES[state]
     line += typer.style(name, **text_style)
     if not detail or detail == "ok":
         return line
@@ -863,7 +865,7 @@ def uninstall(
         if path.exists() and path not in [known for _, known in data]:
             data.append((name, path))
     if purge:
-        steps += [(name, str(path), lambda p=path: _remove_path(p)) for name, path in data]
+        steps += [(name, str(path), partial(_remove_path, path)) for name, path in data]
 
     plugin = hi.claude_plugin_enabled()
     install = detect()

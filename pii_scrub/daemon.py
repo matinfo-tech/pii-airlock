@@ -42,10 +42,14 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from . import __version__, atomic
 from .config import Config, load_config
 from .mapping_store import default_state_dir
+
+if TYPE_CHECKING:  # the engine loads Presidio: imported where a daemon needs it
+    from .engine import ScrubEngine
 
 UNIX = os.name == "posix" and hasattr(socket, "AF_UNIX")
 _LOOPBACK = "127.0.0.1"
@@ -244,10 +248,10 @@ class _Engines:
     """One loaded engine per (languages, models), re-policied per request."""
 
     def __init__(self) -> None:
-        self._base: dict[tuple, object] = {}
+        self._base: dict[tuple, ScrubEngine] = {}
         self._lock = threading.Lock()
 
-    def get(self, config: Config):
+    def get(self, config: Config) -> ScrubEngine:
         from .engine import ScrubEngine
 
         key = (tuple(config.languages), tuple(sorted(config.models.items())),
@@ -278,10 +282,12 @@ class _Handler(socketserver.StreamRequestHandler):
         self.server.last_used = time.monotonic()
 
 
-class _Core:
+class _Core(socketserver.ThreadingMixIn, socketserver.BaseServer):
     """What both transports share: the loaded engines and the request handling."""
 
+    daemon_threads = True
     token: str | None = None  # set for TCP: every request must carry it
+    port = 0  # set for TCP: part of the proof that answers a hello
 
     def _init_core(self) -> None:
         self.build = build_id()
@@ -294,7 +300,7 @@ class _Core:
     def dispatch(self, request: dict) -> dict:
         if self.token is not None:
             if "hello" in request:  # prove we hold the token, without sending it
-                return {"proof": _proof(self.token, str(request["hello"]), self.server_address[1])}
+                return {"proof": _proof(self.token, str(request["hello"]), self.port)}
             if not hmac.compare_digest(str(request.get("token", "")), self.token):
                 return {"error": "unauthorized"}
         return self.answer(request)
@@ -323,20 +329,17 @@ class _Core:
         ]}
 
 
-class _TcpServer(_Core, socketserver.ThreadingMixIn, socketserver.TCPServer):
-    daemon_threads = True
-
+class _TcpServer(_Core, socketserver.TCPServer):
     def __init__(self, token: str) -> None:
         super().__init__((_LOOPBACK, 0), _Handler)  # loopback only, any free port
         self.token = token
+        self.port = self.server_address[1]
         self._init_core()
 
 
 if UNIX:  # socketserver.UnixStreamServer does not exist on Windows
 
-    class _UnixServer(_Core, socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
-        daemon_threads = True
-
+    class _UnixServer(_Core, socketserver.UnixStreamServer):
         def __init__(self, path: str) -> None:
             super().__init__(path, _Handler)
             self._init_core()
@@ -344,20 +347,20 @@ if UNIX:  # socketserver.UnixStreamServer does not exist on Windows
 
 def _lock(handle) -> bool:
     """Take the single-instance lock on an open file; False if another daemon holds it."""
-    if os.name == "posix":
-        import fcntl
+    if sys.platform == "win32":  # the form mypy reads as a platform check
+        import msvcrt
 
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
             return False
         return True
-    import msvcrt
+    import fcntl
 
     try:
-        handle.seek(0)
-        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-    except OSError:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
         return False
     return True
 
@@ -388,8 +391,9 @@ def serve(cwd: str | None = None) -> int:
         finally:
             os.umask(old_umask)
     else:
-        server = _TcpServer(secrets.token_hex(32))
-        _publish(server.server_address[1], server.token)
+        token = secrets.token_hex(32)
+        server = _TcpServer(token)
+        _publish(server.port, token)
     if threading.current_thread() is threading.main_thread():
         signal.signal(signal.SIGTERM, lambda *_: server.stop())
     idle = config.hook_daemon_idle_minutes * 60

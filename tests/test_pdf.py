@@ -76,6 +76,8 @@ def test_a_page_that_shows_something_but_has_no_text_is_unchecked():
     (b"<</Type/EmbeddedFile/Subtype/text#2Fxml", None, True),
     (b"<</Type/EmbeddedFile/Subtype/application#2Fzip", "application/zip", False),
     (b"<</Subtype/application#2Fpdf", "application/pdf", False),  # no /Type: found by /EF
+    # A name that is not UTF-8: pdfminer keeps it as bytes, shown as text all the same.
+    (b"<</Type/EmbeddedFile/Subtype/caf#E9", "café", False),
 ])
 def test_attached_files_are_read_when_they_are_text(filespec, kind, read):
     data = b"<b>jean@acme.ch</b>"

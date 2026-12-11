@@ -131,8 +131,9 @@ class ScrubEngine:
                 f"{self.config.languages}. Check `models:` in your config."
             )
         # A stored copy (outside the app's environment) or an installed package.
-        located = {m["model_name"]: model_store.locate(m["model_name"]) for m in models}
-        missing = [name for name, where in located.items() if where is None]
+        found = {m["model_name"]: model_store.locate(m["model_name"]) for m in models}
+        located = {name: where for name, where in found.items() if where is not None}
+        missing = [name for name in found if name not in located]
         if missing:
             # Fail here: Presidio would otherwise try to download the model, and
             # spaCy's downloader prints to stdout and calls sys.exit().
@@ -820,9 +821,8 @@ def _build_registry(languages: list[str], nlp_engine):
     # Replaced by our own rules, which require a keyword (recognizers.py): the bare
     # 11-digit IT_VAT_CODE fires on German and Italian phone numbers, and a bare
     # 10-digit number passes the UK_NHS checksum 1 time in 11 (timestamps, ids).
-    for recognizer in list(registry.recognizers):
-        if {"IT_VAT_CODE", "UK_NHS"} & set(recognizer.supported_entities):
-            registry.remove_recognizer(recognizer.name)
+    registry.recognizers = [r for r in registry.recognizers
+                            if not {"IT_VAT_CODE", "UK_NHS"} & set(r.supported_entities)]
     have_cc = {
         r.supported_language for r in registry.recognizers
         if isinstance(r, CreditCardRecognizer)

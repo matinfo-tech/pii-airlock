@@ -197,7 +197,9 @@ def _split(cell: re.Pattern, delim: str, text: str, start: int,
     """The cells of the line text[start:end], or None when a quote is left open."""
     cells = []
     while True:
-        stop = cell.match(text, start, end).end()
+        match = cell.match(text, start, end)
+        assert match is not None  # every _CELL pattern matches the empty string
+        stop = match.end()
         cells.append((start, stop))
         if stop == end:
             return cells

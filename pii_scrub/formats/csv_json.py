@@ -39,7 +39,7 @@ class CsvHandler(Handler):
             {i: tokenize(columns[i], cell.strip()) for i, cell in enumerate(row)
              if i in columns and cell.strip()}
             for row in rows
-        ] if columns else [{} for _ in rows]
+        ] if columns and tokenize is not None else [{} for _ in rows]
         for row, row_tokens in zip(rows, tokens, strict=True):
             writer.writerow([row_tokens.get(i) or scrub(cell) for i, cell in enumerate(row)])
         return out.getvalue()

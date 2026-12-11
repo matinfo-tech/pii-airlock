@@ -234,7 +234,7 @@ RULES: tuple[Rule, ...] = (
          validate=lambda v: any(c.isdigit() for c in v)),
 )
 
-_PORT_PATH = re.compile(r"\d{1,5}(?:/|$)")
+_PORT_PATH: re.Pattern[str] = re.compile(r"\d{1,5}(?:/|$)")
 
 
 # "${DB_PASSWORD}" or "$DB_PASSWORD" in a config or .env template names a variable, it holds

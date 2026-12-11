@@ -79,7 +79,7 @@ class DocxHandler(Handler):
 
     def scrub(self, scrub: Scrubber, tokenize: Tokenizer | None = None) -> bytes:
         try:
-            import docx  # type: ignore
+            import docx
         except ImportError as exc:  # pragma: no cover - depends on install
             raise MissingExtra("docx", "python-docx") from exc
 
@@ -91,9 +91,9 @@ class DocxHandler(Handler):
         return self._clean(doc, scrub)
 
     def _clean(self, doc, scrub: Scrubber) -> bytes:
-        from docx.opc.part import XmlPart  # type: ignore
-        from docx.oxml import parse_xml  # type: ignore
-        from lxml import etree  # type: ignore
+        from docx.opc.part import XmlPart
+        from docx.oxml import parse_xml
+        from lxml import etree
 
         package = doc.part.package
         self.unchecked = []
@@ -141,7 +141,7 @@ class DocxHandler(Handler):
 
     def _open(self, blob: bytes):
         """An embedded Word file as a document, or None past the limits or if broken."""
-        import docx  # type: ignore
+        import docx
 
         if self.depth >= _MAX_DEPTH:
             return None
@@ -173,7 +173,7 @@ def _local(name: str) -> str:
 
 
 def _scrub_element(root, scrub: Scrubber) -> None:
-    from lxml import etree  # type: ignore
+    from lxml import etree
 
     # The raw text node: python-docx redefines .text on runs and paragraphs,
     # and setting it there rebuilds the element under the walk.
