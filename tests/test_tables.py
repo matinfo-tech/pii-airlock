@@ -69,6 +69,33 @@ def test_no_value_without_a_title_naming_it(text):
     assert _values(text) == []
 
 
+@pytest.mark.parametrize("text,expected", [
+    ("id,Nom,Ville\n1,Moreau,Lyon\n2,Lefort,Nantes\n", ["Moreau", "Lefort"]),
+    ("id,Name,Status\n1,Girard,active\n2,Fontaine,left\n", ["Girard", "Fontaine"]),
+    ("| Name | Team |\n|---|---|\n| Garcia | Backend |\n| **White** | Data |\n",
+     ["Garcia", "White"]),
+    # An empty cell is no evidence either way.
+    ("id\tname\tcity\n1\tMoreau\tLyon\n2\t\tLille\n3\tLefort\tNantes\n", ["Moreau", "Lefort"]),
+], ids=["csv-nom", "csv-name", "markdown", "empty-cell"])
+def test_a_name_column_of_names_alone_types_its_cells(text, expected):
+    # "Name" or "Nom" with no other personal column: its cells are people when they all
+    # read as names and no other title says the rows are things.
+    assert _values(text) == [("PERSON", name) for name in expected]
+
+
+@pytest.mark.parametrize("text", [
+    # Another title says the rows are things.
+    "| Name | Type |\n|---|---|\n| Moreau | string |\n| Lefort | int |\n",
+    "name,default\nGirard,on\nFontaine,off\n",
+    # A cell that is no name: the column lists things.
+    "| Name | Status |\n|---|---|\n| Moreau | ready |\n| auth-service | down |\n",
+    # One name is too little to call the column people.
+    "id,Nom,Ville\n1,Moreau,Lyon\n",
+], ids=["type", "default", "not-a-name", "one-row"])
+def test_a_name_column_that_may_list_things_is_left_to_the_model(text):
+    assert _values(text) == []
+
+
 @pytest.mark.parametrize("title,entity", [
     ("Home address", "ADDRESS"), ("IP address", None), ("mac_address", None),
     ("Email address", "EMAIL_ADDRESS"),

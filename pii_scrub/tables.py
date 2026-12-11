@@ -112,6 +112,14 @@ _CELL = {
 }
 _MOST_TITLE_WORDS = 4  # "Numéro de sécurité sociale"; longer is a sentence
 _VAGUE_TITLES = frozenset({"name", "nom"})
+# Titles that say a table lists things, not people: beside one, "Name" titles options,
+# services or fields (normalized like the titles above).
+_THING_TITLES = frozenset("""
+    description desc purpose summary type kind default value values usage example version
+    option options parameter argument command flag field method endpoint path url link
+    package module service component feature required returns
+""".split())
+_FEWEST_NAMES = 2  # one capitalised cell under "Name" is too little to call it people
 _EDGES = " \t\r\"'*_"  # spaces, quotes and Markdown emphasis around a cell's value
 # A form's label alone on its line: "Nom :", "Date of birth:".
 _LABEL = re.compile(r"[ \t*_]*([^\W\d_][^:\n]{0,40}?)[ \t*_]*:[ \t*_\r]*")
@@ -148,33 +156,44 @@ def _table(text: str, lines: list[tuple[int, int]], i: int, found: Columns) -> i
             continue
         columns = {k: entity for k, (s, e) in enumerate(titles)
                    if (entity := column_entity(text[s:e]))}
-        if not columns or _vague(text, titles, columns):
+        if not columns:
             continue
-        rows = 0
+        rows = []
         for j in range(i + 1, len(lines)):
             row = _split(cell, delim, text, *lines[j])
             if row is None or len(row) != len(titles):
                 break
-            rows += 1
+            rows.append(row)
+        if not rows or _vague(text, titles, columns, rows):
+            continue
+        for row in rows:
             for k, entity in columns.items():
                 s, e = _trim(text, *row[k])
                 if _a_value(text[s:e], entity):
                     found.values.append((s, e, entity))
-        if rows:
-            found.titles.extend(_trim(text, s, e) for s, e in titles if _a_title(text[s:e]))
-            return rows
+        found.titles.extend(_trim(text, s, e) for s, e in titles if _a_title(text[s:e]))
+        return len(rows)
     return 0
 
 
-def _vague(text: str, titles: list[tuple[int, int]], columns: dict[int, str]) -> bool:
-    """Whether "Name" or "Nom" is the only title naming personal data. It also titles
-    options and services ("| Name | Description |"): its cells are people only in a
-    table with another column of personal data."""
+def _vague(text: str, titles: list[tuple[int, int]], columns: dict[int, str],
+           rows: list[list[tuple[int, int]]]) -> bool:
+    """Whether "Name" or "Nom", the only title naming personal data, may title things.
+
+    It also titles options and services ("| Name | Description |"). Its cells are people
+    when no other title says the rows are things, and every cell of the column reads as
+    a name ("id,Nom,Ville" over "1,Moreau,Lyon")."""
     if len(columns) > 1:
         return False
     (column,) = columns
     start, end = titles[column]
-    return _normalize_header(text[start:end]) in _VAGUE_TITLES
+    if _normalize_header(text[start:end]) not in _VAGUE_TITLES:
+        return False
+    if any(_normalize_header(text[s:e]) in _THING_TITLES for s, e in titles):
+        return True
+    cells = [text[s:e] for s, e in (_trim(text, *row[column]) for row in rows)]
+    cells = [c for c in cells if c.strip("-: ")]  # no empty cell, no Markdown rule "---"
+    return len(cells) < _FEWEST_NAMES or not all(_a_name(c) for c in cells)
 
 
 def _form(text: str, lines: list[tuple[int, int]], i: int, found: Columns) -> None:
