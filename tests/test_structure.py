@@ -414,3 +414,47 @@ def test_the_engine_hides_the_whole_name_the_model_cut_short(monkeypatch):
     found = [(d.entity_type, text[d.start:d.end]) for d in eng.detect(text)]
 
     assert found == [("PERSON", "Ms Ayşe Yılmaz")]
+
+
+# --- Windows line endings ----------------------------------------------------------
+
+
+def _eval_texts() -> list[str]:
+    texts = []
+    for path in sorted(DEV_CORPUS.parent.glob("*.jsonl")):
+        texts += [json.loads(line)["text"] for line in path.read_text("utf-8").splitlines()
+                  if line.strip()]
+    return [t for t in texts if "\n" in t]
+
+
+def test_a_text_with_windows_line_endings_reads_like_the_same_text_with_unix_ones():
+    """A file saved on Windows ends its lines with "\\r\\n". The rules about lines (table
+    titles, headings, sentence starts) must read it as they read "\\n": a model that
+    calls every capitalized word a name finds the same things in both."""
+    eng = _engine_flagging(r"\b[A-Z][a-z]+\b")
+    for text in _eval_texts():
+        windows = text.replace("\n", "\r\n")
+        unix_found = [(d.entity_type, d.text(text)) for d in eng.detect(text)]
+        windows_found = [(d.entity_type, d.text(windows).replace("\r\n", "\n"))
+                         for d in eng.detect(windows)]
+        assert windows_found == unix_found, text[:80]
+
+
+def test_a_markdown_table_title_saved_on_windows_is_no_name():
+    text = "| Area | Owner | Status |\r\n|---|---|---|\r\n| billing | payments | stable |\r\n"
+    eng = _engine_flagging(r"\b[A-Z][a-z]+\b")
+    assert [d.text(text) for d in eng.detect(text)] == []
+
+
+def test_the_code_filter_reads_windows_lines_like_unix_ones():
+    """`grep "Dupont"` alone on its line is a name; on a Windows line too."""
+    from pii_scrub import codenoise
+    from pii_scrub.engine import Detection
+
+    def kept(text: str) -> list[str]:
+        found = [Detection("PERSON", m.start(), m.end(), 0.85)
+                 for m in re.finditer(r"\b[A-Z][a-z]+\b", text)]
+        return [d.text(text) for d in codenoise.filter_detections(text, found)]
+
+    for text in _eval_texts() + ['grep -rn "Dupont"\nDupont\n']:
+        assert kept(text.replace("\n", "\r\n")) == kept(text), text[:80]
