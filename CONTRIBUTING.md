@@ -58,8 +58,10 @@ python3 -m venv .venv
 - Dependencies: CI installs only from the hash-pinned files in `requirements/`, so a
   changed or hijacked release on PyPI cannot reach it. After changing a dependency in
   `pyproject.toml`, run `scripts/lock.sh` (needs [uv](https://docs.astral.sh/uv/)) and
-  commit the result; `scripts/lock.sh --upgrade` moves every pin to the latest release.
-  CI fails (`pip check`) when `pyproject.toml` needs something the lock lacks.
+  commit the result. CI fails (`pip check`) when `pyproject.toml` needs something the lock
+  lacks. Dependabot does not touch these files: refresh them with `scripts/lock.sh --upgrade`
+  (about once a month, or when a security alert names a pinned package). Both use only
+  releases at least a week old, like Dependabot's cooldown.
 - Tests stub Presidio/spaCy, so they need no model download and no network.
 - Keep new code lint-clean and add tests for new behavior.
 - Match the surrounding style (type hints, `from __future__ import annotations`,

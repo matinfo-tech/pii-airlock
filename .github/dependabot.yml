@@ -10,10 +10,11 @@ updates:
     groups:
       python-deps:
         patterns: ["*"]
-    ignore:
-      # requirements/gliner.txt pins PyTorch's CPU build from its own index, which PyPI's
-      # torch would replace: `scripts/lock.sh --upgrade` moves it instead.
-      - dependency-name: torch
+    # pyproject.toml only. The hash-pinned locks are made by scripts/lock.sh: Dependabot
+    # bumps one line at a time, which leaves a lock inconsistent (a package without the
+    # matching version of its dependency) and, with the cooldown, can even downgrade a pin.
+    exclude-paths:
+      - "requirements/**"
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
