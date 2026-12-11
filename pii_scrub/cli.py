@@ -139,6 +139,7 @@ def scrub(
 ) -> None:
     """Replace PII with stable tokens, optionally saving a reversible mapping."""
     # lazy: avoids loading Presidio for --help
+    from .binary import listing
     from .engine import PolicyBlocked, ScrubEngine, collect_texts
 
     config = _build_config(lang, threshold)
@@ -171,12 +172,19 @@ def scrub(
         typer.echo(f"Not scrubbed, nothing written: {exc}.", err=True)
         raise typer.Exit(code=1) from None
 
+    names = listing([name.lstrip("/") for name, _type in handler.unchecked])
+    if names and not handler.binary_output and not result.strip():
+        typer.echo(f"Not scrubbed, nothing written: no text could be read ({names}). A page "
+                   "that is a picture (a scan) needs OCR first.", err=True)
+        raise typer.Exit(code=1)
     _write_output(out, result)
-    if handler.unchecked:
-        names = ", ".join(name.lstrip("/") for name, _type in handler.unchecked)
+    if names and handler.binary_output:
         typer.echo(f"Not checked, left as they are: {names}. Pictures and files of other types "
                    "inside the document cannot be read: check them before you share it.",
                    err=True)
+    elif names:
+        typer.echo(f"Not read, so not in the output: {names}. A page that is a picture (a "
+                   "scan) needs OCR first; scrub a file attached to it on its own.", err=True)
 
     if not no_map:
         target = map_path or _default_map_path(file)

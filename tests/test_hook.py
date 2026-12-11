@@ -9,6 +9,7 @@ import pytest
 import pii_scrub.hooks._common as common
 from pii_scrub.config import Config
 from pii_scrub.engine import Detection
+from tests.pdfs import PICTURE, pdf, text, utf16
 
 
 class FakeEngine:
@@ -137,6 +138,54 @@ def test_pre_tool_use_read_oversized_file_fails_closed(tmp_path, monkeypatch, ca
     hso = json.loads(out)["hookSpecificOutput"]
     assert hso["permissionDecision"] == "ask"
     assert "hook_max_file_bytes" in hso["permissionDecisionReason"]
+
+
+def _read(tmp_path, monkeypatch, capsys, name: str, data: bytes) -> dict | None:
+    """The hook's decision on a Read of a file holding `data`, None when it lets it pass."""
+    (tmp_path / name).write_bytes(data)
+    out = _run(common.run_pre_tool_use,
+               {"tool_name": "Read", "tool_input": {"file_path": str(tmp_path / name)}},
+               monkeypatch, capsys)
+    return json.loads(out)["hookSpecificOutput"] if out.strip() else None
+
+
+def _word(paragraph: str) -> bytes:
+    docx = pytest.importorskip("docx")
+    doc = docx.Document()
+    doc.add_paragraph(paragraph)
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("name,make", [
+    ("report.pdf", lambda: pdf(text("Mail jean@acme.fr"), compress=True)),
+    ("report.pdf", lambda: pdf(text("Report"), objects=(b"<</Author%s>>" % utf16("jean@acme.fr"),),
+                               info=4)),
+    ("letter.docx", lambda: _word("Mail jean@acme.fr")),
+    ("notes.txt", lambda: "Mail jean@acme.fr\n".encode("utf-16")),
+], ids=["pdf-page", "pdf-property", "word", "utf-16-text"])
+def test_pre_tool_use_read_checks_documents_and_utf16_text(name, make, tmp_path, monkeypatch,
+                                                            capsys):
+    hso = _read(tmp_path, monkeypatch, capsys, name, make())
+    assert hso and hso["permissionDecision"] == "ask"
+    assert "EMAIL_ADDRESS" in hso["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize("name,data,reason", [
+    ("scan.pdf", pdf(text("Cover page"), PICTURE), "page 2"),
+    ("data.bin", b"\x00\x01\x02 binary jean@acme.fr", "binary file"),
+], ids=["scanned-pdf-page", "binary-file"])
+def test_pre_tool_use_read_fails_closed_on_what_it_cannot_read(name, data, reason, tmp_path,
+                                                               monkeypatch, capsys):
+    hso = _read(tmp_path, monkeypatch, capsys, name, data)
+    assert hso and hso["permissionDecision"] == "ask"
+    assert reason in hso["permissionDecisionReason"]
+
+
+def test_pre_tool_use_read_of_a_picture_is_not_checked(tmp_path, monkeypatch, capsys):
+    png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + bytes(64)
+    assert _read(tmp_path, monkeypatch, capsys, "shot.png", png) is None
 
 
 def test_pre_tool_use_engine_error_fails_closed(monkeypatch, capsys):

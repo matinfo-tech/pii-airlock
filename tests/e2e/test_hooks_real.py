@@ -16,6 +16,7 @@ import pii_scrub.hooks._common as common
 from pii_scrub.config import Config
 from pii_scrub.mapping import Mapping
 from tests.e2e.conftest import CLEAN_PROMPT, COMMAND, OUTPUT, PII, PROMPT
+from tests.pdfs import pdf, text, utf16
 
 pytestmark = pytest.mark.eval
 
@@ -117,6 +118,25 @@ def test_a_file_with_a_persons_name_asks_first(hook, tmp_path):
     answer = hook(common.run_pre_tool_use, {"tool_name": "Read", "tool_input": {
         "file_path": str(tmp_path / "CODEOWNERS.md")}})
     assert answer["hookSpecificOutput"]["permissionDecision"] in ("ask", "deny")
+
+
+@pytest.mark.parametrize("make", [
+    lambda: pdf(text("Lease signed by Sarah Johnson on 3 May."), compress=True),
+    lambda: pdf(text("Quarterly report"), objects=(b"<</Author%s>>" % utf16("Sarah Johnson"),),
+                info=4),
+], ids=["page", "author"])
+def test_a_pdf_with_a_persons_name_asks_first(hook, tmp_path, make):
+    (tmp_path / "lease.pdf").write_bytes(make())
+    answer = hook(common.run_pre_tool_use, {"tool_name": "Read", "tool_input": {
+        "file_path": str(tmp_path / "lease.pdf")}})
+    assert answer["hookSpecificOutput"]["permissionDecision"] in ("ask", "deny")
+
+
+def test_reading_a_clean_pdf_gets_no_decision(hook, tmp_path):
+    (tmp_path / "report.pdf").write_bytes(
+        pdf(text("Revenue grew 4% over the year; costs fell."), compress=True))
+    assert hook(common.run_pre_tool_use, {"tool_name": "Read", "tool_input": {
+        "file_path": str(tmp_path / "report.pdf")}}) is None
 
 
 def test_a_prompt_with_a_persons_name_is_blocked_with_a_stable_suggestion(hook, engine):

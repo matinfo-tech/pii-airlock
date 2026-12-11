@@ -133,7 +133,7 @@ in [Settings](/reference/settings).
 
 | Attached | `binary_parts: scan` (default) | `block` | `allow` |
 |---|---|---|---|
-| PDF or Word document | Its text is checked, with any Word file inside it. With personal data, or with a file inside it that cannot be read (a spreadsheet): **refused** (403). Clean: sent. | refused | sent |
+| PDF or Word document | All its text is checked: pages, properties such as the author, form fields, comments, and any Word file or text file inside it. With personal data, or with a part that cannot be read (a PDF page that is a scan, a spreadsheet inside it): **refused** (403). Clean: sent. | refused | sent |
 | Image, audio, video | **Sent unchecked**, with a warning in the gateway log | refused | sent |
 | Any other file (zip, spreadsheet...) | **refused**: its content cannot be checked | refused | sent |
 

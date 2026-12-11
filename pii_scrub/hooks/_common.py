@@ -13,13 +13,14 @@ the input is treated as containing PII unless ``hook_on_error: open``.
 
 from __future__ import annotations
 
+import codecs
 import contextlib
 import json
 import sys
 from collections import Counter
 from pathlib import Path
 
-from pii_scrub import codenoise, daemon
+from pii_scrub import binary, codenoise, daemon
 from pii_scrub.codenoise import _reads_as_a_name  # noqa: F401  (tests)
 from pii_scrub.config import Config, load_config
 from pii_scrub.engine import Detection, ScrubEngine, _dedupe_overlaps, apply_detections
@@ -137,16 +138,36 @@ def _chunks(text: str) -> list[str]:
     return out
 
 
-def _read_file_text(tool_input: dict, cwd: str | None, config: Config) -> str | None:
-    """Text Claude's Read tool will see, or None if there is nothing to scan."""
+_BOMS = ((codecs.BOM_UTF32_LE, "utf-32"), (codecs.BOM_UTF32_BE, "utf-32"),
+         (codecs.BOM_UTF16_LE, "utf-16"), (codecs.BOM_UTF16_BE, "utf-16"))
+
+
+def _file_text(data: bytes) -> str | None:
+    """A file's bytes as text, or None for a binary file (a NUL byte early on)."""
+    for bom, codec in _BOMS:
+        if data.startswith(bom):
+            return data.decode(codec, errors="replace")
+    if b"\x00" in data[:8192]:
+        return None
+    return data.decode("utf-8", errors="replace")
+
+
+def _read_file_texts(tool_input: dict, cwd: str | None, config: Config) -> list[str]:
+    """What Claude's Read tool will send of a file, as texts to scan.
+
+    A PDF or Word file is read like the gateway reads one: its text, properties, form
+    fields and comments; a part that cannot be read (a scanned page, a file inside it)
+    cannot be checked. A picture is not read, as in the gateway. Any other binary file
+    cannot be checked.
+    """
     raw_path = tool_input.get("file_path")
     if not isinstance(raw_path, str) or not raw_path:
-        return None
+        return []
     path = Path(raw_path).expanduser()
     if not path.is_absolute() and cwd:
         path = Path(cwd) / path
     if not path.is_file():
-        return None  # Read will fail on its own; nothing leaves the machine
+        return []  # Read will fail on its own; nothing leaves the machine
     try:
         size = path.stat().st_size
         if size > config.hook_max_file_bytes:
@@ -157,16 +178,26 @@ def _read_file_text(tool_input: dict, cwd: str | None, config: Config) -> str | 
         data = path.read_bytes()
     except OSError as exc:
         raise _ScanError(f"cannot read {path.name}: {exc}") from exc
-    if b"\x00" in data[:8192]:
-        return None  # binary (image, PDF, ...) — not scanned as text
-    text = data.decode("utf-8", errors="replace")
+    kind = binary.sniff(data)
+    if kind in binary.DOCUMENTS:
+        texts, unchecked = binary.document_texts(data, kind)
+        parts = binary.unreadable(unchecked)
+        if parts:
+            raise _ScanError(f"{path.name} holds parts that cannot be read: "
+                             f"{binary.listing(parts)}")
+        return texts
+    if kind is not None and kind.startswith(binary.MEDIA):
+        return []
+    text = _file_text(data)
+    if text is None:
+        raise _ScanError(f"{path.name} is a binary file, its content cannot be checked")
     offset, limit = tool_input.get("offset"), tool_input.get("limit")
     if isinstance(offset, int) or isinstance(limit, int):
         lines = text.splitlines(keepends=True)
         start = max((offset or 1) - 1, 0)
         end = start + limit if isinstance(limit, int) else None
         text = "".join(lines[start:end])
-    return text
+    return [text]
 
 
 def _analyze(config: Config, event: dict, texts: list[str]) -> list[tuple[str, list[Detection]]]:
@@ -264,9 +295,7 @@ def _tool_texts(tool: str, tool_input: dict, event: dict, config: Config) -> lis
             texts.extend(_collect_strings(tool_input.get(field)))
     if tool in _FILE_READERS:
         path = tool_input.get("file_path") or tool_input.get("path")
-        content = _read_file_text({**tool_input, "file_path": path}, event.get("cwd"), config)
-        if content:
-            texts.append(content)
+        texts += _read_file_texts({**tool_input, "file_path": path}, event.get("cwd"), config)
     return texts
 
 

@@ -409,3 +409,37 @@ def test_scrub_names_the_parts_of_a_word_file_it_could_not_check(tmp_path, monke
                                          str(tmp_path / "out.docx")])
     assert result.exit_code == 0, result.output
     assert "Not checked, left as they are: word/embeddings/Sheet1.xlsx." in result.output
+
+
+def _scrub_pdf(tmp_path, monkeypatch, raw: bytes):
+    from types import SimpleNamespace
+
+    from typer.testing import CliRunner
+
+    from pii_scrub.engine import ScrubEngine
+
+    monkeypatch.setattr(ScrubEngine, "_analyzer", SimpleNamespace(analyze=lambda **_k: []))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    _guard(tmp_path, "languages: [en]\nmodels: {en: x}\n")
+    monkeypatch.chdir(tmp_path)
+    src, out = tmp_path / "scan.pdf", tmp_path / "out.txt"
+    src.write_bytes(raw)
+    return CliRunner().invoke(cli.app, ["scrub", str(src), "--no-map", "-o", str(out)]), out
+
+
+def test_scrub_of_a_pdf_with_no_readable_text_fails_and_writes_nothing(tmp_path, monkeypatch):
+    from tests.pdfs import PICTURE, pdf
+
+    result, out = _scrub_pdf(tmp_path, monkeypatch, pdf(PICTURE, PICTURE))
+    assert result.exit_code == 1
+    assert "no text could be read (page 1, page 2)" in result.output
+    assert not out.exists()
+
+
+def test_scrub_of_a_pdf_names_the_pages_missing_from_the_output(tmp_path, monkeypatch):
+    from tests.pdfs import PICTURE, pdf, text
+
+    result, out = _scrub_pdf(tmp_path, monkeypatch, pdf(text("Cover page"), PICTURE))
+    assert result.exit_code == 0, result.output
+    assert "Not read, so not in the output: page 2." in result.output
+    assert out.read_text().strip() == "Cover page"
