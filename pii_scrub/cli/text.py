@@ -12,7 +12,6 @@ from typing import NoReturn
 import typer
 
 from .. import mapping_crypto
-from ..formats import MissingExtra, Unreadable, get_handler_class
 from ..mapping import ANY_TOKEN_RE, AmbiguousRestore, Mapping, merge_for_restore
 from ..token_key import new_mapping
 from .common import _build_config, app
@@ -96,9 +95,10 @@ def scrub(
     out: Path | None = typer.Option(None, "-o", "--out", help="Output file; omit for stdout."),
 ) -> None:
     """Replace PII with stable tokens, optionally saving a reversible mapping."""
-    # lazy: avoids loading Presidio for --help
+    # lazy: every command (and each hook call) loads this module, only these two read files
     from ..binary import listing
     from ..engine import PolicyBlocked, ScrubEngine, collect_texts
+    from ..formats import MissingExtra, Unreadable, get_handler_class
 
     config = _build_config(lang, threshold)
     handler_cls = get_handler_class(file, fmt)
@@ -215,6 +215,7 @@ def detect(
 ) -> None:
     """Dry run: list what `scrub` would replace, changing nothing. Exit 1 if anything is found."""
     from ..engine import ScrubEngine, _dedupe_overlaps
+    from ..formats import get_handler_class
 
     if file is not None and get_handler_class(file).reads_binary:
         _cannot_read(file, "`detect` reads text only; `scrub FILE -o OUT` reads Word and "

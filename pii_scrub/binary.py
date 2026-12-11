@@ -19,8 +19,8 @@ import logging
 from collections import Counter, OrderedDict
 from collections.abc import Callable, Iterable
 
-from .formats.docx import DOCX_TYPE as _DOCX
-from .formats.pdf import PDF_TYPE as _PDF
+from .content_types import DOCX as _DOCX
+from .content_types import PDF as _PDF
 
 log = logging.getLogger("pii_airlock.binary")
 
