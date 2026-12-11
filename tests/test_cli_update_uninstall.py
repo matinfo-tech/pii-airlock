@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,8 @@ from click import unstyle
 from typer.testing import CliRunner
 
 import pii_scrub.cli as cli
-from pii_scrub import config, daemon, hookinstall, install_info
+from pii_scrub import __version__, config, daemon, hookinstall, install_info, mapping_crypto
+from pii_scrub.cli import install
 
 runner = CliRunner()
 
@@ -23,9 +25,9 @@ BREW = install_info.Install(
 def offline(monkeypatch):
     monkeypatch.setattr(daemon, "call", lambda *a, **k: None)
     monkeypatch.setattr(install_info, "detect", lambda: BREW)
-    monkeypatch.setattr(cli, "_can_ask", lambda: False)
+    monkeypatch.setattr(install, "_can_ask", lambda: False)
     calls: list[tuple] = []
-    monkeypatch.setattr(cli.subprocess, "call", lambda cmd: calls.append(tuple(cmd)) or 0)
+    monkeypatch.setattr(subprocess, "call", lambda cmd: calls.append(tuple(cmd)) or 0)
     return calls
 
 
@@ -35,10 +37,10 @@ def _run(*args: str):
 
 
 def test_update_says_when_up_to_date(monkeypatch, offline):
-    monkeypatch.setattr(install_info, "latest_version", lambda: cli.__version__)
+    monkeypatch.setattr(install_info, "latest_version", lambda: __version__)
     result, out = _run("update")
     assert result.exit_code == 0 and "up to date" in out
-    assert f"✓ pii-airlock {cli.__version__}  (Homebrew" in out
+    assert f"✓ pii-airlock {__version__}  (Homebrew" in out
     assert offline == []
 
 
@@ -46,7 +48,7 @@ def test_update_check_only_shows_the_command(monkeypatch, offline):
     monkeypatch.setattr(install_info, "latest_version", lambda: "99.0")
     result, out = _run("update", "--check")
     assert result.exit_code == 0
-    assert f"Update available: {cli.__version__} → 99.0" in out
+    assert f"Update available: {__version__} → 99.0" in out
     assert "`brew upgrade pii-airlock`" in out
     assert offline == []
 
@@ -75,7 +77,7 @@ def test_update_yes_runs_the_package_manager(monkeypatch, offline):
 @pytest.mark.skipif(os.name == "nt", reason="Windows only shows the command")
 def test_update_passes_on_a_failed_upgrade(monkeypatch):
     monkeypatch.setattr(install_info, "latest_version", lambda: "99.0")
-    monkeypatch.setattr(cli.subprocess, "call", lambda cmd: 3)
+    monkeypatch.setattr(subprocess, "call", lambda cmd: 3)
     result, out = _run("update", "--yes")
     assert result.exit_code == 3 and "failed (exit 3)" in out
 
@@ -86,7 +88,7 @@ def _install_everything(tmp_path, monkeypatch) -> Path:
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     models = tmp_path / "data" / "pii-airlock" / "models" / "en_core_web_md-3.8.0"
     models.mkdir(parents=True)
-    cli.mapping_crypto.default_key()  # creates the key in the state dir
+    mapping_crypto.default_key()  # creates the key in the state dir
     config.USER_FILE.write_text("languages: [en]\n")
     return models
 
