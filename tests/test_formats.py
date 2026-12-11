@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from pii_scrub.formats import get_handler_class
 from pii_scrub.formats.csv_json import CsvHandler, JsonHandler
 from pii_scrub.formats.text import TextHandler
@@ -299,3 +301,88 @@ def test_docx_scrubs_every_part_and_attribute_that_holds_text():
     assert b"Sales by [P1]" in chart
     assert b"<Application>Microsoft" in app  # written by the program: kept
     assert docx.Document(io.BytesIO(result)).paragraphs  # still a valid document
+
+
+_DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+_XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+_DOC_RELS = "word/_rels/document.xml.rels"
+_BODY = "word/document.xml"
+
+
+def _embedding(name: str, blob: bytes, content_type: str) -> dict:
+    return {f"word/embeddings/{name}": (blob, content_type, f"{_REL}/package", _DOC_RELS,
+                                        f"embeddings/{name}")}
+
+
+def _with_body(text: str, parts: dict | None = None) -> bytes:
+    """A Word file whose body holds `text`, with extra parts."""
+    pytest.importorskip("docx")
+    body = f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p><w:sectPr"
+    return _docx_with(parts or {}, {_BODY: ("<w:sectPr", body)})
+
+
+def _entries(raw: bytes) -> dict[str, bytes]:
+    import io
+    import zipfile
+
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        return {n: z.read(n) for n in z.namelist()}
+
+
+def test_docx_cleans_embedded_word_files_and_reports_what_it_cannot_read():
+    from pii_scrub.formats.docx import DocxHandler
+
+    sheet = _embedding("Sheet1.xlsx", b"PK\x03\x04 a spreadsheet", _XLSX_TYPE)
+    inner = _with_body("Salary of Jean Dupont", sheet)
+    parts = {
+        **_embedding("Doc1.docx", inner, _DOCX_TYPE),
+        "word/afchunk.htm": (b"<html><body>Call Jean Dupont</body></html>", "text/html",
+                             f"{_REL}/aFChunk", _DOC_RELS, "afchunk.htm"),
+        "word/media/image9.png": (b"\x89PNG\r\n\x1a\n" + bytes(64), "image/png",
+                                  f"{_REL}/image", _DOC_RELS, "media/image9.png"),
+    }
+    handler = DocxHandler(_with_body("Quarterly report", parts))
+    entries = _entries(handler.scrub(lambda t: t.replace("Jean Dupont", "[P1]")))
+
+    inner_out = _entries(entries["word/embeddings/Doc1.docx"])
+    assert b"Salary of [P1]" in inner_out[_BODY]
+    assert entries["word/afchunk.htm"] == b"<html><body>Call [P1]</body></html>"
+    assert not [n for n, v in {**entries, **inner_out}.items() if b"Dupont" in v]
+    # A picture of the first page, made before scrubbing: removed.
+    assert "docProps/thumbnail.jpeg" not in entries
+    assert sorted(handler.unchecked) == [
+        ("/word/embeddings/Doc1.docx/word/embeddings/Sheet1.xlsx", _XLSX_TYPE),
+        ("/word/media/image9.png", "image/png"),
+    ]
+
+
+def test_docx_does_not_open_an_embedded_word_file_past_the_limits(monkeypatch):
+    from pii_scrub.formats import docx as handler_module
+
+    raw = _with_body("Report", _embedding("Doc1.docx", _with_body("Jean Dupont"), _DOCX_TYPE))
+    for limit in ("_MAX_DEPTH", "_MAX_UNPACKED"):
+        with monkeypatch.context() as m:
+            m.setattr(handler_module, limit, 0)
+            handler = handler_module.DocxHandler(raw)
+            handler.scrub(lambda t: t)
+            assert handler.unchecked == [("/word/embeddings/Doc1.docx", _DOCX_TYPE)], limit
+    broken = _with_body("Report", _embedding("Doc1.docx", b"PK\x03\x04 broken", _DOCX_TYPE))
+    handler = handler_module.DocxHandler(broken)
+    handler.scrub(lambda t: t)
+    assert handler.unchecked == [("/word/embeddings/Doc1.docx", _DOCX_TYPE)]
+
+
+def test_a_block_inside_an_embedded_word_file_is_not_swallowed():
+    from pii_scrub.formats.docx import DocxHandler
+
+    class Blocked(Exception):
+        pass
+
+    def scrub(text):
+        if "Jean Dupont" in text:
+            raise Blocked
+        return text
+
+    raw = _with_body("Report", _embedding("Doc1.docx", _with_body("Jean Dupont"), _DOCX_TYPE))
+    with pytest.raises(Blocked):
+        DocxHandler(raw).scrub(scrub)

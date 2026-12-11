@@ -100,6 +100,26 @@ def test_scan_refuses_files_it_cannot_read():
     assert broken and "could not be" in broken
 
 
+def test_scan_reads_the_files_inside_a_word_document(caplog):
+    from tests.test_formats import _XLSX_TYPE, _embedding, _with_body
+
+    sheet = _with_body("Report", _embedding("Sheet1.xlsx", b"PK\x03\x04 x", _XLSX_TYPE))
+    msg = binary.check([(binary._DOCX, _b64(sheet))], "scan", _detect)
+    assert msg and _XLSX_TYPE in msg and "binary_parts: allow" in msg
+
+    inner = _embedding("Doc1.docx", _docx("Contact jean@acme.ch"), binary._DOCX)
+    msg = binary.check([(None, _b64(_with_body("Report", inner)))], "scan", _detect)
+    assert msg and "EMAIL_ADDRESS" in msg and "jean" not in msg
+
+    picture = {"word/media/image9.png": (PNG, "image/png", "http://schemas.openxmlformats.org/"
+               "officeDocument/2006/relationships/image", "word/_rels/document.xml.rels",
+               "media/image9.png")}
+    with caplog.at_level(logging.WARNING, logger="pii_airlock.binary"):
+        raw = _b64(_with_body("Report", picture))
+        assert binary.check([(binary._DOCX, raw)], "scan", _detect) is None
+    assert "1 image/audio part(s) unchecked" in caplog.text
+
+
 def test_scan_fails_closed_when_detection_fails():
     def broken(_texts):
         raise RuntimeError("spaCy model(s) not installed")

@@ -389,3 +389,23 @@ def test_report_lines_colour_the_mark_and_flag_problems():
     # The mark stays bold: no "normal intensity" reset after it.
     assert "\x1b[22m" not in cli._line("ok", "Settings", "/x")
     assert unstyle(cli._headline("ready", "Everything is ready.")) == "✨ Everything is ready."
+
+
+def test_scrub_names_the_parts_of_a_word_file_it_could_not_check(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from typer.testing import CliRunner
+
+    from pii_scrub.engine import ScrubEngine
+    from tests.test_formats import _XLSX_TYPE, _embedding, _with_body
+
+    monkeypatch.setattr(ScrubEngine, "_analyzer", SimpleNamespace(analyze=lambda **_k: []))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    _guard(tmp_path, "languages: [en]\nmodels: {en: x}\n")
+    monkeypatch.chdir(tmp_path)
+    src = tmp_path / "report.docx"
+    src.write_bytes(_with_body("Report", _embedding("Sheet1.xlsx", b"PK\x03\x04 x", _XLSX_TYPE)))
+    result = CliRunner().invoke(cli.app, ["scrub", str(src), "--no-map", "-o",
+                                         str(tmp_path / "out.docx")])
+    assert result.exit_code == 0, result.output
+    assert "Not checked, left as they are: word/embeddings/Sheet1.xlsx." in result.output
