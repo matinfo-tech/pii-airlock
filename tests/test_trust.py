@@ -62,10 +62,10 @@ def test_untrusted_actions_only_raise_the_users_own(tmp_path):
     assert cfg.ignored_project_keys == ["entity_actions.PERSON"]
 
 
-def test_a_cloned_pattern_that_does_not_compile_no_longer_opens_the_hooks(
+def test_a_cloned_pattern_that_does_not_compile_does_not_open_the_hooks(
         tmp_path, monkeypatch, capsys):
     # It failed only at detection, on every text, and `hook_on_error: open` let each one
-    # through unchecked. It now fails the settings check, which the hooks treat as closed.
+    # through unchecked. It is now dropped when the settings are read; the rest applies.
     config.USER_FILE.write_text("hook_on_error: open\nhook_daemon: off\nhook_fallback: regex\n")
     repo = tmp_path / "repo"
     init_project(repo)
@@ -77,8 +77,38 @@ def test_a_cloned_pattern_that_does_not_compile_no_longer_opens_the_hooks(
     out = capsys.readouterr().out
     assert out, "the hook let the command through unchecked"
     assert json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "ask"
-    with pytest.raises(PolicyError, match=r"config\.yaml:1: custom_patterns\[1\]: `regex`"):
+    assert load_config(cwd=repo).ignored_project_keys == ["custom_patterns[1] (invalid)"]
+
+
+def test_a_broken_untrusted_setting_is_dropped_with_a_warning(tmp_path, monkeypatch, capsys):
+    # A cloned repository with a typo made every check fail (closed): it is now ignored, the
+    # rest still applies, and `status` names what was left out.
+    repo = tmp_path / "repo"
+    init_project(repo)
+    config_path(repo).write_text(
+        "deny_list: {CLIENT: [Phoenix]}\n"
+        "custom_patterns: [{entity: CT, regex: 'CT-\\d+'}, {entity: BAD, regex: '('}, "
+        "{regex: 'x+'}]\n"
+        "prompt_decison: warn\n")
+    cfg = load_config(cwd=repo)
+    assert cfg.deny_list == {"CLIENT": ["Phoenix"]}
+    assert [p["entity"] for p in cfg.untrusted_patterns] == ["CT"]
+    assert cfg.ignored_project_keys == [
+        "custom_patterns[1] (invalid)", "custom_patterns[2] (invalid)",
+        "prompt_decison (invalid)"]
+    monkeypatch.chdir(repo)
+    assert "custom_patterns[1] (invalid)" in CliRunner().invoke(cli.app, ["status"]).output
+    # Trusting the file applies it whole: a broken setting then fails the check.
+    trust.trust(repo)
+    with pytest.raises(PolicyError, match=r"config\.yaml:2: custom_patterns\[1\]: `regex`"):
         load_config(cwd=repo)
+
+
+def test_an_untrusted_file_that_is_not_yaml_is_ignored(tmp_path):
+    repo = tmp_path / "repo"
+    init_project(repo)
+    config_path(repo).write_text("deny_list: [unclosed\n")
+    assert load_config(cwd=repo).ignored_project_keys == ["config.yaml (invalid)"]
 
 
 def test_your_own_pattern_that_does_not_compile_is_reported_where_it_is():

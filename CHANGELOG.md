@@ -77,11 +77,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   by default, such as URLs.
 - A custom pattern that does not compile, from a cloned repository, failed only at detection, on
   every text, and with `hook_on_error: open` the hooks let each one through unchecked. Patterns
-  are now checked when the settings are read, with the file and line of the wrong one. They
-  run on the `regex` module, which does not get stuck on nested repeats such as `(a+)+$` (2.4
-  seconds on 27 characters before, doubling with each one), and with 1 second per text: one of
+  are now checked when the settings are read, with the file and line of the wrong one, and run
+  on the `regex` module, which does not get stuck on nested repeats such as `(a+)+$` (2.4
+  seconds on 27 characters before, doubling with each one), with 1 second per text: one of
   yours that cannot finish stops the check, one from a project you have not trusted is
   skipped there.
+- A wrong setting in a project you have not trusted (a typo, a pattern that does not compile, a
+  file that is not YAML) made every check fail. It is now left out, shown by
+  `pii-airlock status` as `(invalid)`, and the rest of the file applies. Once you trust the
+  file, a wrong setting is an error with its file and line, as in your own files.
 - Common secrets left the machine in clear: an AWS secret key with a `/`, a short
   `DB_PASSWORD=hunter22` or `password: s3cr3t!`, `Authorization: Basic` and `Bearer` values, a
   Slack webhook URL, a URL password with `@` in it, PGP private keys, and Slack app, Stripe webhook,
