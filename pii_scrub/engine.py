@@ -53,7 +53,7 @@ class Detection:
 # Identifiers whose digit groups must not be re-reported as phone numbers.
 _LONG_IDS = frozenset({
     "IBAN_CODE", "CREDIT_CARD", "FR_NIR", "FR_SIRET", "FR_SIREN", "CH_AHV",
-    "DE_TAX_ID", "DE_TAX_NUMBER", "IT_VAT_CODE", "IT_FISCAL_CODE",
+    "DE_TAX_ID", "DE_TAX_NUMBER", "IT_VAT_CODE", "IT_FISCAL_CODE", "FR_VAT_CODE",
     "ES_NIF", "ES_NIE", "UK_NHS",
 })
 

@@ -51,6 +51,34 @@ def test_invalid_or_unrelated_not_detected(text):
                                                  "UK_NHS"}
 
 
+
+@pytest.mark.parametrize("text, entity, value", [
+    ("Codice fiscale: RSSMRA85T10A562S", "IT_FISCAL_CODE", "RSSMRA85T10A562S"),
+    ("cf rssmra85t10a562s", "IT_FISCAL_CODE", "rssmra85t10a562s"),
+    ("BNCGLI90E55H501A", "IT_FISCAL_CODE", "BNCGLI90E55H501A"),       # a woman: day + 40
+    ("omocodia RSSMRA85T10A56NH", "IT_FISCAL_CODE", "RSSMRA85T10A56NH"),  # a digit as a letter
+    ("N° TVA FR40303265045", "FR_VAT_CODE", "FR40303265045"),
+    ("TVA intracommunautaire : FR 11 123 456 782.", "FR_VAT_CODE", "FR 11 123 456 782"),
+    ("Passeport n° 12AB34567", "FR_PASSPORT", "12AB34567"),
+    ("passport number: 12AB34567", "FR_PASSPORT", "12AB34567"),
+])
+def test_italian_and_french_ids_are_detected(text, entity, value):
+    assert (entity, value) in _found(text)
+
+
+@pytest.mark.parametrize("text", [
+    "RSSMRA85T10A562T",      # wrong check letter
+    "RSSMRA85Z10A562S",      # Z is no month
+    "RSSMRA85T35A562G",      # day 35, with its right check letter
+    "XRSSMRA85T10A562S",     # part of a longer token
+    "FR41303265045",         # wrong key
+    "FR40303265045X",
+    "order 12AB34567",       # a passport shape with no keyword
+])
+def test_italian_and_french_ids_need_a_valid_check(text):
+    assert not {e for e, _ in _found(text)} & {"IT_FISCAL_CODE", "FR_VAT_CODE", "FR_PASSPORT"}
+
+
 @pytest.mark.parametrize("text, value", [
     ("export AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE", "AKIAIOSFODNN7EXAMPLE"),
     ("token ghp_" + "a" * 36, "ghp_" + "a" * 36),

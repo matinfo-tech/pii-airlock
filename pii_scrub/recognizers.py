@@ -86,6 +86,32 @@ def _valid_luhn(match: str) -> bool:
     return _luhn(_digits(match))
 
 
+def _valid_fr_vat(match: str) -> bool:
+    """French VAT number FR + key + SIREN: key = (12 + 3 * (SIREN mod 97)) mod 97."""
+    raw = re.sub(r"\s", "", match)[2:]
+    return raw.isdigit() and int(raw[:2]) == (12 + 3 * (int(raw[2:]) % 97)) % 97
+
+
+# Codice fiscale: a letter or digit at an odd position (1st, 3rd...) counts by this
+# table, at an even position by its rank (0-9, A=0...Z=25); the sum mod 26 is the last
+# letter. Where two people would get the same code, digits become letters (omocodia).
+_CF_ODD = dict(zip("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                   (1, 0, 5, 7, 9, 13, 15, 17, 19, 21) * 2
+                   + (2, 4, 18, 20, 11, 3, 6, 8, 12, 14, 16, 10, 22, 25, 24, 23), strict=True))
+_CF_DIGITS = str.maketrans("LMNPQRSTUV", "0123456789")
+
+
+def _valid_fiscal_code(match: str) -> bool:
+    """Italian codice fiscale: a real day of the month, and its check letter."""
+    code = match.upper()
+    day = int(code[9:11].translate(_CF_DIGITS))
+    if not (1 <= day <= 31 or 41 <= day <= 71):  # women: day + 40
+        return False
+    total = sum(_CF_ODD[c] if i % 2 == 0 else int(c) if c.isdigit() else ord(c) - 65
+                for i, c in enumerate(code[:15]))
+    return chr(65 + total % 26) == code[15]
+
+
 @dataclass(frozen=True)
 class Rule:
     entity: str
@@ -134,6 +160,20 @@ RULES: tuple[Rule, ...] = (
          validate=_valid_luhn),
     Rule("IT_VAT_CODE", _rx(r"\b(?:Partita ?IVA|P\.? ?IVA)[^\d\n]{0,15}(\d{11})(?![\w])", re.I),
          validate=_valid_luhn, group=1),
+    # Presidio checks the codice fiscale only for Italian; the layout (letters, digits,
+    # a month letter) and the check letter make it safe in any language.
+    Rule("IT_FISCAL_CODE",
+         _rx(r"(?<![\w])[A-Z]{6}[\dLMNPQRSTUV]{2}[ABCDEHLMPRST][\dLMNPQRSTUV]{2}[A-Z]"
+             r"[\dLMNPQRSTUV]{3}[A-Z](?![\w])", re.I),
+         validate=_valid_fiscal_code),
+    # --- France --------------------------------------------------------------
+    Rule("FR_VAT_CODE", _rx(r"(?<![\w])FR ?\d{2} ?\d{3} ?\d{3} ?\d{3}(?![\w])"),
+         validate=_valid_fr_vat),
+    # No check digit: the keyword is required.
+    Rule("FR_PASSPORT",
+         _rx(r"\bpass(?:e)?port\b[^\w\n]{0,5}(?:(?:n°|no\.?|num(?:ber|éro)?)[^\w\n]{0,5})?"
+             r"(\d{2}[A-Z]{2}\d{5})(?![\w])", re.I),
+         score=0.85, group=1),
     # National phone formats (a separator is required: bare digit runs are ambiguous).
     Rule("PHONE_NUMBER",
          _rx(r"(?<![\w+/])0[1-9]\d{1,4}(?:[ /\-]\d{3,4}[ \-]?\d{2,5}|[ /\-]\d{4,9})(?![\w])"),

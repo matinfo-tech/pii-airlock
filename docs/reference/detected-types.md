@@ -25,9 +25,12 @@ These check the number's built-in check digit, so a random number does not trigg
 | `FR_NIR` | French social security number | mod-97 key (including Corsica 2A/2B) |
 | `CH_AHV` | Swiss AHV/AVS number `756.xxxx.xxxx.xx` | EAN-13 check digit |
 | `FR_SIRET`, `FR_SIREN` | French business IDs (sole traders count as people) | Luhn. SIREN needs a keyword. |
+| `FR_VAT_CODE` | French VAT number `FR 40 303 265 045` | key = (12 + 3 × (SIREN mod 97)) mod 97 |
+| `FR_PASSPORT` | French passport number `12AB34567` (needs `passeport` or `passport` before it) | format |
 | `DE_TAX_ID` | German tax ID (needs a nearby keyword such as `Steuer-ID` or `IdNr`) | ISO 7064 MOD 11,10 |
 | `DE_TAX_NUMBER` | German `Steuernummer`, for example `21/815/08150` (needs a keyword) | format |
 | `IT_VAT_CODE` | Italian Partita IVA (with the `IT` prefix or a `P.IVA` keyword) | Luhn |
+| `IT_FISCAL_CODE` | Italian codice fiscale `RSSMRA85T10A562S`, in any language (also when digits are replaced by letters) | month letter, day and check letter |
 | `ES_NIF`, `ES_NIE` | Spanish DNI/NIF `12345678Z` and foreigner NIE `X1234567L` (with or without `.`/`-`) | mod-23 check letter |
 | `UK_NHS` | UK NHS number `943 476 5919` (needs a keyword such as `NHS number` or `nhs_number`) | mod-11 check digit |
 | `PHONE_NUMBER` | International `+CC …` in any language, plus FR, CH, DE and IT national formats such as `06 12 34 56 78`, `079 123 45 67`, `030 12345678`, `333 1234567` | format |
