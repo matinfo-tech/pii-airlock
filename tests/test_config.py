@@ -63,9 +63,11 @@ def test_a_project_config_is_checked_before_it_is_tightened(tmp_path):
     from pii_scrub.project import config_path, init_project
 
     init_project(tmp_path)
-    config_path(tmp_path).write_text("prompt_decison: warn\n", encoding="utf-8")
-    with pytest.raises(PolicyError, match="Did you mean `prompt_decision`"):
-        load_config(cwd=tmp_path)
+    config_path(tmp_path).write_text("prompt_decison: warn\nhook_decision: deny\n",
+                                     encoding="utf-8")
+    cfg = load_config(cwd=tmp_path)  # not trusted: the typo is left out, the rest applies
+    assert cfg.ignored_project_keys == ["prompt_decison (invalid)"]
+    assert cfg.hook_decision == "deny"
 
 
 def test_doctor_and_status_report_a_wrong_settings_file_instead_of_crashing():

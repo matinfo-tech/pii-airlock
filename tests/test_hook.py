@@ -270,7 +270,10 @@ def test_hooks_apply_policy_of_reported_project(tmp_path, monkeypatch, capsys):
 
 
 def test_hooks_invalid_policy_fails_closed(tmp_path, monkeypatch, capsys):
+    from pii_scrub.trust import trust
+
     _guard(tmp_path, "allow_list: [unclosed\n")
+    trust(tmp_path)  # your own policy: a project you have not trusted has it ignored
     monkeypatch.setattr(common, "ScrubEngine", FakeEngine)
 
     event = {"tool_name": "Bash", "cwd": str(tmp_path), "tool_input": {"command": "ls"}}

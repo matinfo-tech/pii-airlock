@@ -50,7 +50,10 @@ pii-airlock trust
 ```
 
 Do this again after a `git pull` that changes it. `pii-airlock status` tells you what is currently being ignored.
-Your own rules in `~/.config/pii-airlock/config.yaml` are always trusted.
+Until you trust the file, a setting in it that is wrong (a typo, a pattern that does not compile, a file that is
+not YAML) is left out too, marked `(invalid)`, and the rest applies: a repository cannot stop your checks. Once you
+trust it, a wrong setting is an error with its file and line, as in your own files. Your own rules in
+`~/.config/pii-airlock/config.yaml` are always trusted.
 
 What counts as "tightening": deny-list terms, custom patterns, an action that goes up from the one that applies
 without the project (`allow`, then `tokenize`, `redact`, `block`), and the `deny`, `block` and `closed` decisions.

@@ -304,6 +304,32 @@ def _read_settings(path: Path) -> dict[str, Any]:
     return check_settings(read_policy(path), path)
 
 
+def _read_untrusted(path: Path) -> tuple[dict[str, Any], list[str]]:
+    """The settings of an untrusted project file that pass their check, and the names of
+    those that do not, each pattern on its own. A cloned repository must not make every
+    check fail; trusting the file applies it whole, and then a wrong setting is an error."""
+    try:
+        data = read_policy(path)
+    except PolicyError:
+        return {}, [path.name]
+    good: dict[str, Any] = {}
+    broken: list[str] = []
+    for key, value in data.items():
+        entries = list(enumerate(value)) if key == "custom_patterns" and isinstance(
+            value, list) else [(None, value)]
+        for i, item in entries:
+            try:
+                checked = check_settings({key: [item] if i is not None else item})
+            except PolicyError:
+                broken.append(str(key) if i is None else f"{key}[{i}]")
+                continue
+            if i is None:
+                good.update(checked)
+            else:
+                good.setdefault(key, []).extend(checked[key])
+    return good, broken
+
+
 def load_config(
     overrides: dict[str, Any] | None = None, cwd: str | Path | None = None
 ) -> Config:
@@ -318,9 +344,11 @@ def load_config(
     if project is not None and is_trusted(project):
         cfg = cfg.merged_with(_read_settings(config_path(project)))
     elif project is not None:
-        safe, dropped = tighten_only(_read_settings(config_path(project)), cfg.action_for)
+        settings, broken = _read_untrusted(config_path(project))
+        safe, dropped = tighten_only(settings, cfg.action_for)
         untrusted = safe.pop("custom_patterns", [])
-        cfg = replace(cfg.merged_with(safe), ignored_project_keys=sorted(set(dropped)),
+        ignored = {*dropped, *(f"{key} (invalid)" for key in broken)}
+        cfg = replace(cfg.merged_with(safe), ignored_project_keys=sorted(ignored),
                       untrusted_patterns=untrusted)
     if overrides:
         cfg = cfg.merged_with(overrides)
