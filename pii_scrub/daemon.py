@@ -43,7 +43,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import __version__
+from . import __version__, atomic
 from .config import Config, load_config
 from .mapping_store import default_state_dir
 
@@ -364,12 +364,8 @@ def _lock(handle) -> bool:
 
 def _publish(port: int, token: str) -> None:
     """Write the port and token where clients look, readable by the user only."""
-    path = info_path()
-    tmp = path.with_name(f".{path.name}.{os.getpid()}")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump({"port": port, "token": token, "pid": os.getpid()}, fh)
-    os.replace(tmp, path)
+    atomic.write(info_path(), json.dumps({"port": port, "token": token, "pid": os.getpid()}),
+                 mode=0o600)
 
 
 def serve(cwd: str | None = None) -> int:

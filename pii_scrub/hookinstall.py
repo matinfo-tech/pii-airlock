@@ -9,6 +9,8 @@ import json
 import os
 from pathlib import Path
 
+from . import atomic
+
 PROJECT_SETTINGS = Path.cwd() / ".claude" / "settings.json"
 USER_SETTINGS = Path.home() / ".claude" / "settings.json"
 
@@ -70,7 +72,7 @@ def install(event: str, scope: str) -> tuple[Path, list[str]]:
 
     if added:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+        atomic.write(path, json.dumps(settings, indent=2) + "\n")
     return path, added
 
 
@@ -119,7 +121,7 @@ def uninstall(scope: str, dry_run: bool = False) -> tuple[Path, list[str]]:
     if removed and not dry_run:
         if not hooks:
             del settings["hooks"]
-        path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+        atomic.write(path, json.dumps(settings, indent=2) + "\n")
     return path, removed
 
 
@@ -154,7 +156,7 @@ def install_copilot(scope: str) -> tuple[Path, bool]:
     if path.is_file() and path.read_text(encoding="utf-8") == text:
         return path, False
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    atomic.write(path, text)
     return path, True
 
 

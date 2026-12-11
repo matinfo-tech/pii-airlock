@@ -6,11 +6,11 @@ A cheat sheet. Run any command with `--help` for the full list of options.
 
 | Command | What it does |
 |---|---|
-| `pii-airlock init` | Guided first-time setup |
+| `pii-airlock init` | Guided first-time setup (`--no-hooks` skips the hooks, `--skip-models` the model download) |
 | `pii-airlock download-models` | Download the language models (`--lang fr,en` to choose) |
 | `pii-airlock doctor` | Health check |
-| `pii-airlock update` | Check for a new version and upgrade with the tool that installed it (`--check` only looks) |
-| `pii-airlock uninstall` | Remove the hooks, then show how to remove the program (`--purge` also deletes models, key, mappings and settings) |
+| `pii-airlock update` | Check for a new version and upgrade with the tool that installed it (`--check` only looks, `-y` does not ask) |
+| `pii-airlock uninstall` | Remove the hooks, then show how to remove the program (`--purge` also deletes models, key, mappings and settings; `-y` does not ask) |
 | `pii-airlock --version` | Show the version |
 
 ## Clean text and files
@@ -18,8 +18,8 @@ A cheat sheet. Run any command with `--help` for the full list of options.
 | Command | What it does |
 |---|---|
 | `pii-airlock scrub [file]` | Replace personal data with placeholders. Reads standard input if no file is given. |
-| `pii-airlock restore [file]` | Put the originals back. Finds the stored maps itself, and stops if two give a placeholder different values; `--map M` picks one map. |
-| `pii-airlock detect [file]` | List what `scrub` would replace, change nothing. Exit code 1 when something is found; `--json` for scripts. |
+| `pii-airlock restore [file]` | Put the originals back. Finds the stored maps itself, and stops if two give a placeholder different values; `--map M` picks one map, `-o FILE` writes to a file. |
+| `pii-airlock detect [file]` | List what `scrub` would replace, change nothing. `--json` for scripts; `--lang` and `--threshold` as for `scrub`. |
 
 `scrub` options:
 
@@ -40,6 +40,7 @@ A cheat sheet. Run any command with `--help` for the full list of options.
 | `pii-airlock proxy` | Start the gateway on `127.0.0.1:8745` |
 | `pii-airlock proxy --port 8800` | Use another port |
 | `pii-airlock proxy --host 0.0.0.0` | Listen on all network interfaces. Only do this if you understand the exposure. |
+| `pii-airlock proxy --lang fr,en` | Languages to look for |
 | `--openai-url`, `--anthropic-url`, `--gemini-url` | Send to a different upstream address |
 
 ## Hooks (Claude Code and Copilot)
@@ -61,3 +62,16 @@ A cheat sheet. Run any command with `--help` for the full list of options.
 | `pii-airlock trust` | Accept this project's settings after reviewing them |
 
 `allow`, `deny` and `action` take `--scope project` (default) or `--scope user`.
+
+## Exit codes
+
+| Command | 0 | 1 |
+|---|---|---|
+| `scrub` | Written | Nothing written: a blocked type (`entity_actions: block`), a file it cannot read, a PDF with no text, a broken settings file |
+| `restore` | Written | Nothing written: no map, a map it cannot open, a placeholder two maps disagree on, or one left that only a skipped map could fill |
+| `detect` | Nothing found | Something found, or a file it cannot read |
+| `doctor` | Ready | A problem marked ✗ |
+| `update` | Up to date, or updated | PyPI could not be reached and nothing was run, or the upgrade failed (with its own exit code) |
+| `allow`, `deny`, `action`, `trust`, `on`, `off` | Done | Not a guarded project, a wrong `--scope`, or a settings file it cannot read |
+
+A wrong option or argument exits with 2, as in most command-line tools.

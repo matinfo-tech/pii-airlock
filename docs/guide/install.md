@@ -82,6 +82,9 @@ One model for many languages instead of one spaCy model per language. It is larg
 pipx inject pii-airlock 'pii-airlock[gliner]'
 ```
 
+It is the only optional extra. Word, PDF and the gateway are part of every install: `[docx]`, `[pdf]`,
+`[proxy]` and `[all]` still exist so older install commands keep working, but they add nothing.
+
 ## Update and uninstall
 
 ```bash

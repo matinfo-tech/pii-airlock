@@ -34,9 +34,6 @@ Event = tuple[str | None, dict]
 #: argument string stays valid JSON.
 _JSON_TEXT_KEYS = frozenset({"arguments", "partial_json"})
 
-#: Free-text string fields of a content block / message / item.
-_TEXT_KEYS = ("text", "title", "context", "refusal", "reasoning_content")
-
 #: Anthropic blocks whose text is covered by a signature. Never scrubbed in
 #: requests, so never restored in responses either (a restored value would be
 #: sent back upstream in clear on the next turn).
@@ -660,10 +657,6 @@ def get_adapter(name: str) -> PayloadAdapter:
         raise ValueError(
             f"Unknown provider '{name}'. Known: {', '.join(sorted(_ADAPTERS))}."
         ) from None
-
-
-def adapter_names() -> list[str]:
-    return sorted(_ADAPTERS)
 
 
 # --- top-level scrub / restore over a parsed body ------------------------

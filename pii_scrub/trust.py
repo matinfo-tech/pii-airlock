@@ -17,10 +17,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from collections.abc import Callable
 from pathlib import Path
 
+from . import atomic
 from .mapping_store import default_state_dir
 
 PROJECT_FILES = (Path(".pii-airlock") / "config.yaml",)
@@ -66,10 +66,7 @@ def trust(project: str | Path) -> None:
     store.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     data = _load()
     data[_key(project)] = fingerprint(project)
-    tmp = store.with_name(f".trust.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, store)
+    atomic.write(store, json.dumps(data, indent=2), mode=0o600)
 
 
 # What an action lets through, least first.
