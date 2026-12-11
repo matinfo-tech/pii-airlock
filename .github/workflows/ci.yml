@@ -32,6 +32,11 @@ on:
 permissions:
   contents: read
 
+# bash everywhere: on Windows, pwsh only checks the exit code of a step's last command.
+defaults:
+  run:
+    shell: bash
+
 # A new push to a PR cancels its run in progress; runs on main always finish.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
@@ -49,9 +54,14 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: pyproject.toml
+          cache-dependency-path: requirements/ci.txt
       # The package too: mypy reads the types of Presidio, spaCy and the other dependencies.
-      - run: pip install -e ".[dev]"
+      # Every install is hash-pinned (requirements/, made by scripts/lock.sh).
+      - name: Install
+        run: |
+          pip install --require-hashes -r requirements/ci.txt
+          pip install --no-deps --no-build-isolation -e .
+          pip check  # fails if pyproject.toml needs something the lock lacks
       - run: ruff check .
       - run: mypy
 
@@ -72,9 +82,12 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-          cache-dependency-path: pyproject.toml
+          cache-dependency-path: requirements/ci.txt
       - name: Install (with dev extras)
-        run: pip install -e ".[dev]"
+        run: |
+          pip install --require-hashes -r requirements/ci.txt
+          pip install --no-deps --no-build-isolation -e .
+          pip check  # fails if pyproject.toml needs something the lock lacks
       - name: Test
         # Unit tests stub out Presidio/spaCy, so no model download is needed.
         # The proxy tests exercise the real ASGI stack with a mocked upstream.
@@ -111,14 +124,17 @@ jobs:
       # pip's cache keyed on the Python minor version, not on the patch release the runner
       # happens to have (setup-python's own cache key): cryptography ships no Intel macOS
       # wheel since 49.0, so macOS builds it from source, and that wheel is reused across
-      # patch releases and, through restore-keys, across pyproject.toml changes.
+      # patch releases and, through restore-keys, across lock changes.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/pip-cache
-          key: pip-${{ runner.os }}-${{ runner.arch }}-py${{ matrix.python-version }}-${{ hashFiles('pyproject.toml') }}
+          key: pip-${{ runner.os }}-${{ runner.arch }}-py${{ matrix.python-version }}-${{ hashFiles('requirements/ci.txt') }}
           restore-keys: pip-${{ runner.os }}-${{ runner.arch }}-py${{ matrix.python-version }}-
       - name: Install (with dev extras)
-        run: pip install -e ".[dev]"
+        run: |
+          pip install --require-hashes -r requirements/ci.txt
+          pip install --no-deps --no-build-isolation -e .
+          pip check  # fails if pyproject.toml needs something the lock lacks
         env:
           PIP_CACHE_DIR: ${{ runner.temp }}/pip-cache
       - name: Test
@@ -142,14 +158,13 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: pyproject.toml
+          cache-dependency-path: requirements/ci.txt
       - name: Install (with dev extras and models)
         run: |
-          pip install -e ".[dev]"
-          python -m spacy download en_core_web_sm
-          python -m spacy download fr_core_news_sm
-          python -m spacy download de_core_news_sm
-          python -m spacy download it_core_news_sm
+          pip install --require-hashes -r requirements/ci.txt
+          pip install --no-deps --no-build-isolation -e .
+          pip install --require-hashes --no-deps -r requirements/models.txt
+          pip check  # fails if pyproject.toml needs something the lock lacks
       - name: Eval gate
         run: python -m tests.eval.run_eval --gate -v
       - name: End to end with the real models (gateway, hooks)
@@ -171,12 +186,13 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: pyproject.toml
+          cache-dependency-path: requirements/ci.txt
       - name: Install (with dev extras and models)
         run: |
-          pip install -e ".[dev]"
-          python -m spacy download en_core_web_md
-          python -m spacy download fr_core_news_md
+          pip install --require-hashes -r requirements/ci.txt
+          pip install --no-deps --no-build-isolation -e .
+          pip install --require-hashes --no-deps -r requirements/models.txt
+          pip check  # fails if pyproject.toml needs something the lock lacks
       - name: Eval gate
         run: >-
           python -m tests.eval.run_eval --gate -v

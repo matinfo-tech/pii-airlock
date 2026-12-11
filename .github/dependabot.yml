@@ -10,6 +10,10 @@ updates:
     groups:
       python-deps:
         patterns: ["*"]
+    ignore:
+      # requirements/gliner.txt pins PyTorch's CPU build from its own index, which PyPI's
+      # torch would replace: `scripts/lock.sh --upgrade` moves it instead.
+      - dependency-name: torch
   - package-ecosystem: github-actions
     directory: "/"
     schedule:

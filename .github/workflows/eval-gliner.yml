@@ -31,11 +31,13 @@ jobs:
         with:
           path: ~/.cache/huggingface
           key: hf-gliner-${{ hashFiles('pii_scrub/config.py') }}
+      # Hash-pinned (requirements/, made by scripts/lock.sh); gliner.txt carries the
+      # PyTorch CPU index for torch.
       - name: Install (CPU torch, gliner extra)
         run: |
-          python -m pip install --upgrade pip
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install -e ".[dev,gliner]"
-          python -m spacy download en_core_web_sm
+          pip install --require-hashes -r requirements/gliner.txt
+          pip install --no-deps --no-build-isolation -e .
+          pip install --require-hashes --no-deps -r requirements/models.txt
+          pip check  # fails if pyproject.toml needs something the lock lacks
       - name: Eval gate (GLiNER)
         run: python -m tests.eval.run_eval --backend gliner --gate -v
