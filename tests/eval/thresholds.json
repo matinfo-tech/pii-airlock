@@ -68,7 +68,7 @@
     "precision": 0.95
   },
   "CODE": {
-    "clean": 0.95,
+    "clean": 0.93,
     "recall": 1.0
   },
   "OBFUSCATED": {

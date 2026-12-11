@@ -53,10 +53,13 @@ keep the default `_md` models.
   `Invalid`), a programming language that is also a first name (`Julia`, `Crystal`: kept on purpose), or a German
   noun in a short text where there is too little German to tell (`Fehler`). When it happens in your project, run
   [`pii-airlock allow "<term>"`](/customize/allow-and-deny), or [add the language](/customize/languages).
-- **Names the model does not see.** A name in a CSV row or in code (`User(name="Maria Rossi")`) can be missed by
-  the language model. When the person's own e-mail address is next to it (`maria.rossi@…`), the name is found
-  from the address. A name with no address nearby, or an address that does not spell the name (`msmith@…`), is
-  still left to the model.
+- **Names the model does not see.** A name in code (`User(name="Maria Rossi")`) can be missed by the language
+  model. When the person's own e-mail address is next to it (`maria.rossi@…`), the name is found from the address.
+  In a table pasted as text (CSV, TSV, Markdown) or a form with its label on a line of its own (`Nom :` then
+  `Petit`), a column title such as `Nom`, `Prénom`, `last_name` or `Date of birth` types the values below it, and
+  the titles themselves are not read as names. A column titled only `Name` or `Nom` counts when the table has
+  another column of personal data (e-mail, phone, address): `| Name | Description |` also lists options and
+  services. Elsewhere a name is still left to the model.
 - **A name only inside a file name.** A name whose words are joined by underscores is found (`Jean_Dupont_CV.pdf`,
   `Offer_Maria_Rossi.docx`), sometimes with a word next to it (`Offer_Maria`). Written with hyphens, dots or in lower
   case (`jean.dupont.cv.pdf`), it is replaced only when the name also appears somewhere else in the request.

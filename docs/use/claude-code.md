@@ -89,9 +89,10 @@ See [Tell it what is sensitive](/customize/allow-and-deny).
 Code is not prose, and language models read it badly: `npm` looks like a company, `customer.txt` like a place
 and `useState` like a person. So in code-like input a name, place or organisation only counts when it is written
 like one: whole capitalised words such as `Sarah Johnson`, not a path, a flag, a file name, an identifier
-(`UserService`) or a keyword (`None`). The capital that opens a line, a comment or a commit message
-(`-m "Fix login"`) does not count either. Emails, phone numbers, IBANs, cards, IDs and secrets are matched by
-pattern and are always caught.
+(`UserService`) or a keyword (`None`). The capital that opens a line or a commit message (`-m "Fix login"`)
+does not count either. A comment (`# …`, `// …`, `/* … */`, `-- …`) is prose and checked like prose:
+`# Marie fixed this` is caught, `# Fails below` is not. Emails, phone numbers, IBANs, cards, IDs and secrets are
+matched by pattern and are always caught.
 
 Code-like input is:
 

@@ -59,6 +59,21 @@ def test_a_name_with_a_dotless_i_is_found_again_in_capitals():
         "IŞIK YILMAZ", "Işık Yılmaz", "YILMAZ"]
 
 
+def test_a_name_the_model_found_only_in_part_is_completed():
+    # The model reads the name whole once, then only "Dupont": the whole name matched
+    # there overlapped that part and was skipped, so "Jean" went out in clear.
+    text = "Jean Dupont signed. Contact: Jean Dupont, room 4."
+    found = [("Jean Dupont", 0), ("Dupont", text.rindex("Dupont"))]
+
+    def analyze(text, language, entities):
+        return [SimpleNamespace(entity_type="PERSON", start=i, end=i + len(v), score=0.85)
+                for v, i in found]
+
+    eng = ScrubEngine(Config(languages=["en"], builtin_recognizers=False))
+    eng.__dict__["_analyzer"] = SimpleNamespace(analyze=analyze)
+    assert eng.scrub(text, Mapping()) == "<PERSON_1> signed. Contact: <PERSON_1>, room 4."
+
+
 def test_the_first_word_of_a_name_matches_only_as_written():
     eng = _engine_finding("Max Keller")
     text = "Max Keller wrote it; set max-width, call Math.max, then max out. Max agreed."

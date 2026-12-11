@@ -76,8 +76,8 @@ def votes(text: str, langs: tuple[str, ...]) -> dict[str, int]:
 
 
 # Lowercase words that belong inside names: "Jean de La Fontaine", "Ludwig van Beethoven".
-_PARTICLES = frozenset({"de", "du", "des", "la", "le", "van", "von", "der", "den", "di", "da",
-                        "del", "della", "dos", "y", "e", "bin", "al", "ter", "zu"})
+PARTICLES = frozenset({"de", "du", "des", "la", "le", "van", "von", "der", "den", "di", "da",
+                       "del", "della", "dos", "y", "e", "bin", "al", "ter", "zu"})
 # German writes its formal pronouns capitalized mid-sentence ("Rufen Sie bitte an").
 _FORMAL = frozenset({"sie", "ihr", "ihnen", "ihre", "ihren", "ihrem", "ihrer", "ihres"})
 _JOINER = re.compile(r"[ \t\-'’.]*")  # what may sit between two words of one name
@@ -116,7 +116,7 @@ def _name_runs(text: str, start: int, end: int,
         if word[0].isupper() and not (
                 lower in function_words and (at_start or lower in _FORMAL)):
             current.append((m.start(), m.end(), False))
-        elif current and lower in _PARTICLES:
+        elif current and lower in PARTICLES:
             current.append((m.start(), m.end(), True))
         else:
             close()

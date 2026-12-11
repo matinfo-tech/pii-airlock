@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from functools import cached_property, lru_cache
 from typing import TypeVar
 
-from . import langguess, nfc, structure
+from . import langguess, nfc, structure, tables
 from . import models as model_store
 from .config import Config, load_config
 from .mapping import Mapping
@@ -247,6 +247,12 @@ class ScrubEngine:
                     findings.extend((entity, s, e, score) for s, e in kept)
             if self.config.code_aware:
                 findings.extend(self._names_in_file_names(text, langs))
+        # A column title types the cells below it, and is itself no name.
+        columns = tables.find(text)
+        if columns.values or columns.titles:
+            findings = [f for f in findings if f[0] not in _NER_TYPES
+                        or not columns.settle(text, f[1], f[2])]
+        findings.extend((entity, s, e, 1.0) for s, e, entity in columns.values)
         if self.config.builtin_recognizers:
             findings.extend(detect_builtin(text))
         if deobfuscate:  # PII disguised with look-alikes, escapes, "[at]", base64...
@@ -638,8 +644,10 @@ def _propagate(
     tokens: list[tuple[int, int]] | None = None
     out = []
     for m in rx.finditer(text):
-        if any(m.start() < e and s < m.end() for s, e in taken):
-            continue  # already detected
+        # Inside a detection: nothing new. One the model cut short ("YILMAZ" of "IŞIK
+        # YILMAZ") is completed: the overlapping spans are merged when replaced.
+        if any(s <= m.start() and m.end() <= e for s, e in taken):
+            continue
         word = m.group(0)
         entity, score, spelling, named = _matched_term(terms, word)
         if tokens is None:

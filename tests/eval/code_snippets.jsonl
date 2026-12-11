@@ -63,9 +63,16 @@
 {"id": "clean-63", "text": "/** Renders the Header with the current Theme. */\nexport default defineComponent({ name: 'AppHeader' })", "pii": []}
 {"id": "clean-64", "text": "impl Display for ParseError {\n    fn fmt(&self, f: &mut Formatter) -> Result { write!(f, \"bad input\") }\n}", "pii": []}
 {"id": "clean-65", "text": "    // Fails closed: a timeout here means the Engine never answered.", "pii": []}
+{"id": "clean-67", "text": "# Push branch before release", "pii": []}
+{"id": "clean-68", "text": "    // Returns the user list, newest first", "pii": []}
+{"id": "clean-69", "text": "-- Drop the index first, then rebuild it", "pii": []}
+{"id": "clean-70", "text": " * Caches the Engine instance per project", "pii": []}
 {"id": "clean-66", "text": "FROM python:3.12-slim\nWORKDIR /app\nCOPY . .\nRUN pip install -e .", "pii": []}
 {"id": "pii-01", "text": "USERS = [{\"name\": \"Sarah Johnson\", \"email\": \"sarah.johnson@acme-corp.ch\"}]", "pii": [["PERSON", "Sarah Johnson"], ["EMAIL_ADDRESS", "sarah.johnson@acme-corp.ch"]]}
 {"id": "pii-02", "text": "# Reported by Michael Brown, see ticket 4412", "pii": [["PERSON", "Michael Brown"]]}
+{"id": "pii-09", "text": "# Marie fixed the totals here", "pii": [["PERSON", "Marie"]]}
+{"id": "pii-10", "text": "    // Jean wrote this hack, ask him", "pii": [["PERSON", "Jean"]]}
+{"id": "pii-11", "text": "-- Sophie owns this table", "pii": [["PERSON", "Sophie"]]}
 {"id": "pii-03", "text": "assert customer.name == \"Emily Clark\"", "pii": [["PERSON", "Emily Clark"]]}
 {"id": "pii-04", "text": "const owner = 'Jean-Pierre Dubois'", "pii": [["PERSON", "Jean-Pierre Dubois"]]}
 {"id": "pii-05", "text": "IBAN = \"CH93 0076 2011 6238 5295 7\"", "pii": [["IBAN_CODE", "CH93 0076 2011 6238 5295 7"]]}

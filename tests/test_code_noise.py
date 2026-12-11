@@ -7,6 +7,7 @@ import json
 
 import pytest
 
+from pii_scrub import codenoise
 from pii_scrub.config import Config
 from pii_scrub.engine import Detection
 from pii_scrub.hooks import _common as common
@@ -64,6 +65,34 @@ def test_command_line_noise_does_not_read_as_a_name(text, value):
 ])
 def test_names_in_a_command_line_are_kept(text, value):
     assert common._reads_as_a_name(text, *_span(text, value))
+
+
+@pytest.mark.parametrize("text,value", [
+    ("# Marie fixed the totals here", "Marie"),
+    ("    # Marie: check the rounding", "Marie"),
+    ("total = 0  # Marie", "Marie"),
+    ("    // Jean wrote this hack, ask him", "Jean"),
+    ("/* Jean */", "Jean"),
+    ("<!-- Jean -->", "Jean"),
+    ("-- Sophie owns this table", "Sophie"),
+    ("/**\n * Sophie\n */", "Sophie"),
+])
+def test_a_name_opening_a_comment_is_kept(text, value):
+    # A comment is prose: the code filter dropped a lone first name opening it.
+    dets = [Detection("PERSON", *_span(text, value), 0.85)]
+    assert common._drop_code_noise([(text, dets)]) == [(text, dets)]
+
+
+@pytest.mark.parametrize("text,value", [
+    ("git checkout -- Marie.txt", "Marie"),
+    ("open https://example.com/#Marie", "Marie"),
+    ("#include <Marie.h>", "Marie"),
+    ('echo "# Marie"', "Marie"),
+    ("select 1 -- Marie", "Marie"),
+    ("ls *Marie*", "Marie"),
+])
+def test_comment_markers_inside_code_open_no_comment(text, value):
+    assert not codenoise._in_comment(text, text.index(value))
 
 
 @pytest.mark.parametrize("tool,tool_input,texts,expected", [

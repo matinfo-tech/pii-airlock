@@ -10,6 +10,8 @@ are never dropped. Used by the tool hook and the gateway.
 
 from __future__ import annotations
 
+import re
+
 from . import structure
 from .engine import Detection
 
@@ -28,6 +30,10 @@ _TECH_WORDS = structure.TECH_WORDS
 # markers, quotes, a full stop.
 _OPENERS = structure.LINE_OPENERS
 _identifier = structure.is_identifier
+# A comment, up to the end of its line: `#`, `//`, `/*` or `<!--` at the start of a line or
+# after a space, then a space; `--` (SQL, Lua) and the `*` of a block comment opening a
+# line. `--` later in a line ends a command's options (`git checkout -- file`).
+_COMMENT = re.compile(r"(?:^|\s)(?:#|//|/\*|<!--)\s|^\s*(?:--|\*)\s", re.M)
 
 
 def _opens_a_sentence(text: str, start: int) -> bool:
@@ -61,12 +67,19 @@ def _reads_as_a_name(text: str, start: int, end: int) -> bool:
     return any(w[0].isupper() and not w.isupper() for w in named)
 
 
+def _in_comment(text: str, start: int) -> bool:
+    """Whether `start` follows a comment marker on its line."""
+    return _COMMENT.search(text, text.rfind("\n", 0, start) + 1, start) is not None
+
+
 def keep(text: str, detection: Detection) -> bool:
     """Whether `detection` in code-like `text` still counts (see the module docstring).
 
     A certain detection (score 1.0: a `deny` term or custom pattern labelled PERSON...)
-    is the user's own rule and always stays."""
+    is the user's own rule and always stays. A comment is prose, judged by the engine's
+    rules for prose: the first name in `# Marie fixed this` stays."""
     return (detection.entity_type not in _NER_TYPES or detection.score >= 1.0
+            or _in_comment(text, detection.start)
             or _reads_as_a_name(text, detection.start, detection.end))
 
 
