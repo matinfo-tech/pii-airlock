@@ -89,6 +89,20 @@ def test_context_words_still_boost_weak_patterns(fake_gliner):
     assert "PHONE_NUMBER" in {d.entity_type for d in eng.detect(text)}
 
 
+@pytest.mark.parametrize("text, phone", [
+    ("Ci trovi al 06 12345678 oppure sul cellulare 333 1234567 in giornata.", "333 1234567"),
+    ("Call me on +39 943 476 5919 tomorrow, it is my mobile.", "+39 943 476 5919"),
+    ("Expires at 2026-12-31T23:59:59Z (epoch 1798761599).", None),
+])
+def test_a_bare_number_is_no_national_id_with_gliner_either(fake_gliner, text, phone):
+    """As with spaCy: a bare 10-digit number passes the UK_NHS checksum 1 time in 11, so
+    UK_NHS and IT_VAT_CODE need their keyword (recognizers.py), whatever the backend."""
+    eng = ScrubEngine(Config(languages=["en"], ner_backend="gliner"))
+    found = [(d.entity_type, text[d.start:d.end]) for d in eng.detect(text)]
+    assert not {"UK_NHS", "IT_VAT_CODE"} & {entity for entity, _ in found}
+    assert phone is None or ("PHONE_NUMBER", phone) in found
+
+
 @pytest.mark.parametrize("span, proper", [
     ("Michelin", True), ("Banque Cantonale Vaudoise", True), ("New York", True),
     ("L'entreprise", False), ("la société", False), ("client", False),
