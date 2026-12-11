@@ -211,8 +211,8 @@ def test_prime_batches_large_texts_a_few_at_a_time():
     eng = _caching_engine(analyzer)
     eng.prime(["Hi Jean", "Bye Jean"])
     eng.prime(["a" * 50_000, "b" * 50_000, "c" * 50_000])
-    eng.prime(["d" * 150_000, "e" * 10])
-    assert analyzer.batch_sizes == [32, 2, 1]
+    eng.prime(["d" * 150_000, "e" * 10])  # read as three pieces of 50,000
+    assert analyzer.batch_sizes == [32, 2, 2]
 
 
 def test_repeated_text_is_analyzed_once():
@@ -534,3 +534,43 @@ def test_allow_list_terms_match_across_accents():
     eng.config = Config(languages=["en"], builtin_recognizers=False, allow_list=["Zoe Cafe"])
     eng.__dict__.pop("_rules", None)
     assert eng.detect("Lunch at Zoé Café") == []
+
+
+def test_a_text_longer_than_the_model_takes_is_read_in_pieces(monkeypatch):
+    """spaCy refuses a text of more than 1,000,000 characters (and is slower on long ones):
+    the model reads pieces, and what it finds lands at its place in the whole text."""
+    import re
+    from types import SimpleNamespace
+
+    import pii_scrub.engine as engine_module
+    from pii_scrub.config import Config
+
+    monkeypatch.setattr(engine_module, "MODEL_CHARS", 100)
+
+    def analyze(text, language, entities):
+        if len(text) > 100:
+            raise ValueError("[E088] Text of length 101 exceeds maximum of 100.")
+        return [SimpleNamespace(entity_type="PERSON", start=m.start(), end=m.end(), score=0.85)
+                for m in re.finditer("Jean Dupont", text)]
+
+    eng = ScrubEngine(Config(languages=["en"], builtin_recognizers=False, code_aware=False))
+    eng.__dict__["_analyzer"] = SimpleNamespace(analyze=analyze)
+    line = "a quiet line of text with nothing in it\n"
+    text = line * 5 + "call Jean Dupont now\n" + line * 5 + "x" * 150 + " Jean Dupont"
+    spans = sorted((d.start, d.end) for d in eng.detect(text))
+    starts = [m.start() for m in re.finditer("Jean Dupont", text)]
+    assert spans == [(s, s + 11) for s in starts]  # the last one after a 150-character word
+
+
+@pytest.mark.parametrize("text,pieces", [
+    ("short", ["short"]),
+    ("aaaa\nbbbb\ncccc\n", ["aaaa\nbbbb\n", "cccc\n"]),     # after a line end
+    ("aaaa bbbb cccc dd", ["aaaa bbbb ", "cccc dd"]),        # else after a space
+    ("a" * 25, ["a" * 10, "a" * 10, "a" * 5]),               # else anywhere
+])
+def test_pieces_cut_after_a_line_end_then_a_space(text, pieces):
+    from pii_scrub.engine import _pieces
+
+    got = _pieces(text, 10)
+    assert [p for _, p in got] == pieces
+    assert [at for at, _ in got] == [sum(map(len, pieces[:i])) for i in range(len(pieces))]
