@@ -58,11 +58,35 @@ _LONG_IDS = frozenset({
 })
 
 
-# What spaCy's NER yields; a model reading another language's text invents these.
 # Characters per spaCy batch in prime(). spaCy pads a batch to its longest text, so 32
 # chunks of a large file at once took 7 GB for 1 MB of text; one at a time, 1.7 GB.
 _BATCH_CHARS = 100_000
+# What spaCy's NER yields; a model reading another language's text invents these.
 _NER_TYPES = frozenset({"PERSON", "LOCATION", "ORGANIZATION", "NRP", "DATE_TIME"})
+# The most characters the model reads at once. spaCy refuses a text of more than
+# 1,000,000, and its context step grows with the square of the length: 50,000 is 15-20%
+# faster than 100,000 with the same findings; 20,000 starts to lose names (scripts/bench.py).
+MODEL_CHARS = 50_000
+
+
+def _pieces(text: str, most: int | None = None) -> list[tuple[int, str]]:
+    """`text` as (offset, piece) of at most `most` characters (MODEL_CHARS), each cut after
+    its last line end, else after its last space, else where it is full: a name or a
+    number is not cut in two unless a single word is that long."""
+    most = most or MODEL_CHARS
+    out: list[tuple[int, str]] = []
+    start = 0
+    while len(text) - start > most:
+        end = start + most
+        cut = text.rfind("\n", start, end) + 1
+        if cut <= start:
+            cut = text.rfind(" ", start, end) + 1
+        if cut <= start:
+            cut = end
+        out.append((start, text[start:cut]))
+        start = cut
+    out.append((start, text[start:]))
+    return out
 
 
 class ScrubEngine:
@@ -295,7 +319,12 @@ class ScrubEngine:
 
     def _model_findings(self, text: str, lang: str) -> tuple[tuple, ...]:
         """Presidio findings for one language, unfiltered (the policy applies later):
-        (entity, start, end, score, part of speech)."""
+        (entity, start, end, score, part of speech). A long text is read in pieces."""
+        pieces = _pieces(text)
+        if len(pieces) > 1:
+            return tuple((entity, start + at, end + at, *rest)
+                         for at, piece in pieces
+                         for entity, start, end, *rest in self._model_findings(piece, lang))
         key = self._cache_key(text, lang)
         # The lock also guards the first lazy build of _analyzer.
         with self._lock:
@@ -324,7 +353,9 @@ class ScrubEngine:
             return
         langs = self._langs(language)
         limit = self.config.analysis_cache_size // max(len(langs), 1)
-        unique = list(dict.fromkeys(t for t in texts if t.strip()))[:limit]
+        # The pieces _model_findings reads a long text in.
+        unique = list(dict.fromkeys(piece for t in texts if t.strip()
+                                    for _, piece in _pieces(t)))[:limit]
         if len(unique) < 2:
             return
         entities = self.config.entities or None

@@ -24,7 +24,13 @@ from pathlib import Path
 from pii_scrub import binary, codenoise, daemon
 from pii_scrub.codenoise import _reads_as_a_name  # noqa: F401  (tests)
 from pii_scrub.config import Config, load_config
-from pii_scrub.engine import Detection, ScrubEngine, _dedupe_overlaps, apply_detections
+from pii_scrub.engine import (
+    MODEL_CHARS,
+    Detection,
+    ScrubEngine,
+    _dedupe_overlaps,
+    apply_detections,
+)
 from pii_scrub.mapping import Mapping
 from pii_scrub.project import find_project, is_active
 from pii_scrub.token_key import token_key
@@ -43,10 +49,8 @@ _TOOL_FIELDS: dict[str, tuple[str, ...]] = {
     "WebSearch": ("query",),
 }
 
-# Chunk size for scanning file contents. spaCy refuses texts over ~1M chars, and Presidio's
-# context step grows with the square of a chunk: 50,000 is 15-20% faster than 100,000 with
-# the same findings; 20,000 starts to lose names (measured with scripts/bench.py).
-_CHUNK_CHARS = 50_000
+# Chunk size for scanning file contents, line by line: what the model reads at once.
+_CHUNK_CHARS = MODEL_CHARS
 
 
 class _ScanError(Exception):

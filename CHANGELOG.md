@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A single text of more than 1,000,000 characters (a large log or export given to `scrub`, or
+  one message to the gateway) stopped with a spaCy error. The model now reads a long text in
+  pieces of 50,000 characters cut at a line end, as the hooks already did: 1.2 MB is checked in
+  52 seconds, and 200 KB in 7.3 seconds instead of 12.3, with the same findings.
 - With `hook_fallback: regex`, a check made while the background helper was not ready found no
   names or places, and nothing said so. The hooks now add a note when that happens.
 - A picture or a recording Claude read went to the model unchecked without a word. The hook now
