@@ -19,6 +19,7 @@ from collections.abc import Callable
 from typing import Any
 
 from .mapping import ANY_TOKEN_RE, Mapping
+from .numbers import scrub_numbers
 
 Transform = Callable[[str], str]
 
@@ -232,14 +233,19 @@ def _sweep_data(value: Any, transform: Transform, code: bool = False) -> Any:
 
     Its keys are the tool author's, not the API's, so none of them is structure here:
     the ``name`` of `create_contact(name="Jean Dupont")` is data like any other. Values
-    under _CODE_KEYS (a command, a path) are code-like.
+    under _CODE_KEYS (a command, a path) are code-like. Then its numbers, with their key
+    as context: a phone or card number stored as a number (see numbers.py).
     """
+    return scrub_numbers(_sweep_strings(value, transform, code), transform)
+
+
+def _sweep_strings(value: Any, transform: Transform, code: bool) -> Any:
     if isinstance(value, str):
         return _sweep_string(value, transform, code=code)
     if isinstance(value, list):
-        return [_sweep_data(v, transform, code) for v in value]
+        return [_sweep_strings(v, transform, code) for v in value]
     if isinstance(value, dict):
-        return {k: _sweep_data(v, transform, code or k in _CODE_KEYS)
+        return {k: _sweep_strings(v, transform, code or k in _CODE_KEYS)
                 for k, v in value.items()}
     return value
 

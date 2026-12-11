@@ -429,6 +429,30 @@ def test_a_gemini_thought_signature_is_kept_and_not_taken_for_a_file(key):
     assert out["contents"][0]["parts"][0][key] == _B64_PNG
 
 
+def test_numbers_in_tool_data_are_scanned_with_their_key():
+    from tests.test_numbers import fake_scrub
+
+    body = {"contents": [{"role": "model", "parts": [
+        {"functionCall": {"name": "save", "args": {"phone": 33612345678, "count": 3}}},
+        {"functionResponse": {"name": "save", "response": {"cards": [4111111111111111]}}}]}],
+        "generationConfig": {"temperature": 0.5, "maxOutputTokens": 33612345678}}
+    out = scrub_payload(body, get_adapter("gemini"), fake_scrub)
+    parts = out["contents"][0]["parts"]
+    assert parts[0]["functionCall"]["args"] == {"phone": "<PHONE_NUMBER_1>", "count": 3}
+    assert parts[1]["functionResponse"]["response"] == {"cards": ["<CREDIT_CARD_1>"]}
+    assert out["generationConfig"]["maxOutputTokens"] == 33612345678  # protocol, not data
+
+
+def test_numbers_in_json_tool_arguments_are_scanned():
+    from tests.test_numbers import fake_scrub
+
+    body = {"messages": [{"role": "assistant", "tool_calls": [{"id": "c1", "type": "function",
+            "function": {"name": "save", "arguments": '{"phone": 33612345678}'}}]}]}
+    out = scrub_payload(body, get_adapter("openai"), fake_scrub)
+    arguments = out["messages"][0]["tool_calls"][0]["function"]["arguments"]
+    assert json.loads(arguments) == {"phone": "<PHONE_NUMBER_1>"}
+
+
 def test_base64_text_with_nothing_to_hide_keeps_its_exact_bytes():
     cursor = base64.urlsafe_b64encode(json.dumps(
         {"page": 7, "sort": "created_at", "filter": "status:open?"} | {

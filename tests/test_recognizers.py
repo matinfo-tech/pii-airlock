@@ -26,6 +26,9 @@ def _found(text):
     ("call +33 6 12 34 56 78", "PHONE_NUMBER", "+33 6 12 34 56 78"),
     ("Natel 079 123 45 67", "PHONE_NUMBER", "079 123 45 67"),
     ("tel +41 79 123 45 67", "PHONE_NUMBER", "+41 79 123 45 67"),
+    ("NHS number: 943 476 5919", "UK_NHS", "943 476 5919"),
+    ("nhs_number: 9434765919", "UK_NHS", "9434765919"),  # a JSON key
+    ("National Health Service no. 943-476-5919", "UK_NHS", "943-476-5919"),
 ])
 def test_identifiers_detected(text, entity, value):
     assert (entity, value) in _found(text)
@@ -40,9 +43,12 @@ def test_identifiers_detected(text, entity, value):
     "DNI 12345678A",                  # wrong check letter
     "NIE X1234567A",                  # wrong check letter
     "build ab12345678Z",              # part of a longer token
+    "created: 9434765919",            # a valid NHS checksum, no NHS keyword
+    "NHS number: 943 476 5918",       # wrong check digit
 ])
 def test_invalid_or_unrelated_not_detected(text):
-    assert not {e for e, _ in _found(text)} & {"FR_NIR", "CH_AHV", "FR_SIREN", "FR_SIRET"}
+    assert not {e for e, _ in _found(text)} & {"FR_NIR", "CH_AHV", "FR_SIREN", "FR_SIRET",
+                                                 "UK_NHS"}
 
 
 @pytest.mark.parametrize("text, value", [

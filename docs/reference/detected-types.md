@@ -29,6 +29,7 @@ These check the number's built-in check digit, so a random number does not trigg
 | `DE_TAX_NUMBER` | German `Steuernummer`, for example `21/815/08150` (needs a keyword) | format |
 | `IT_VAT_CODE` | Italian Partita IVA (with the `IT` prefix or a `P.IVA` keyword) | Luhn |
 | `ES_NIF`, `ES_NIE` | Spanish DNI/NIF `12345678Z` and foreigner NIE `X1234567L` (with or without `.`/`-`) | mod-23 check letter |
+| `UK_NHS` | UK NHS number `943 476 5919` (needs a keyword such as `NHS number` or `nhs_number`) | mod-11 check digit |
 | `PHONE_NUMBER` | International `+CC …` in any language, plus FR, CH, DE and IT national formats such as `06 12 34 56 78`, `079 123 45 67`, `030 12345678`, `333 1234567` | format |
 | `SECRET` | Keys for AWS, GitHub, Slack, OpenAI, Anthropic, Google and Stripe, JWTs, private keys, passwords in URLs, `password=…` values, and a value that looks generated (16+ characters mixing upper case, lower case and digits, or long hex) under a key containing `secret`, `token`, `password`, `credential`, `api_key`, `access_key` or `private_key` | format |
 

@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Any 10-digit number that passed the UK NHS checksum, one in 11 (timestamps, order numbers),
+  was replaced as `UK_NHS`, and also reported as a phone number. `UK_NHS` now needs a keyword
+  such as `NHS number` or `nhs_number`, like the other national IDs. On the developer corpus, extra
+  detections went from 2.3 to 1.3 per 1,000 words.
 - The gateway refused normal requests as unreadable files: a long text with no spaces (a
   tab-separated table, a list with one item per line), and every Gemini conversation that sends
   back a `thoughtSignature`. The table is now cleaned as text, and the signature is passed on
@@ -39,6 +43,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Numbers in JSON were never checked: a phone or card number stored as a number
+  (`"phone": 33612345678`) left the machine in clear, from `scrub` on a `.json` file and from the
+  gateway in tool arguments and results. Whole numbers of 7 digits or more are now checked with
+  their key as context, all of a document in one pass; a personal one becomes a placeholder
+  string.
 - When two detections overlapped, only the better-scored one was replaced, and the rest of the
   other stayed in clear: a `deny_list` term inside a name gave `Jean <CLIENT_1>`, and a phone
   number gave `+39 <UK_NHS_1>`. Overlapping detections are now replaced as one span covering

@@ -51,7 +51,7 @@ Details on where maps live and how they are protected: [Data handling](/referenc
 
 | Type | Works | Notes |
 |---|---|---|
-| Plain text, CSV, JSON | Always | |
+| Plain text, CSV, JSON | Always | In JSON, whole numbers of 7 digits or more are checked with their key (`"phone": 33612345678`); one found to be personal becomes a placeholder string. |
 | Word `.docx` | Needs the `docx` extra | Changed paragraphs lose inline formatting such as a bold word in the middle. |
 | PDF | Needs the `pdf` extra | Text only. You get cleaned text, not a new PDF. |
 

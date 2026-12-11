@@ -395,6 +395,14 @@ def test_phone_inside_an_iban_is_not_reported_separately(monkeypatch):
     assert [d.entity_type for d in engine.detect(text)] == ["IBAN_CODE"]
 
 
+def test_an_nhs_number_is_not_also_reported_as_a_phone(monkeypatch):
+    text = "NHS number 943 476 5919"
+    engine = ScrubEngine()
+    monkeypatch.setattr(engine, "_model_findings", lambda t, lang: (
+        ("PHONE_NUMBER", 11, 23, 0.75),))
+    assert [d.entity_type for d in engine.detect(text)] == ["UK_NHS"]
+
+
 @pytest.mark.parametrize(("text", "span", "expected"), [
     ("run pii-airlock:setup", (0, 15), []),                  # lowercase leftover: dropped
     ("/pii-airlock:setup", (0, 12), []),                     # punctuation only: dropped
@@ -453,3 +461,12 @@ def test_the_file_name_pass_reads_only_the_lines_with_file_names(monkeypatch):
     found = [text[d.start:d.end] for d in engine.detect(text)]
     assert found == ["Jean_Dupont"]
     assert seen == [text, "Attached: Jean Dupont CV.pdf"]
+
+
+def test_presidio_nhs_recognizer_is_replaced_by_the_keyword_rule():
+    """Presidio flags any 10-digit number with a valid checksum (1 in 11: timestamps)."""
+    pytest.importorskip("presidio_analyzer")
+    from pii_scrub.engine import _build_registry
+
+    registry = _build_registry(["en"], None)
+    assert not [r for r in registry.recognizers if "UK_NHS" in r.supported_entities]
