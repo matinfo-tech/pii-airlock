@@ -269,6 +269,10 @@ class ScrubEngine:
                                 for part in structure.refine(text, entity, *k, spans, pos)]
                     else:
                         kept = langguess.keep(text, start, end, lang, langs)
+                    if entity == "PERSON" and kept:  # the rest of a name the model cut short
+                        if spans is None:
+                            spans = structure.technical_spans(text)
+                        kept = [structure.widen_name(text, s, e, spans) for s, e in kept]
                     findings.extend((entity, s, e, score) for s, e in kept)
             if self.config.code_aware:
                 findings.extend(self._names_in_file_names(text, langs))

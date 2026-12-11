@@ -39,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- When the name model found only part of a name, the rest was sent in clear: "Please call Ms Ayşe
+  Yılmaz back" became "Please call `<PERSON_1>` Yılmaz back". This happened most with letters such
+  as `ı` or `ễ`, and with a name in quotes (`client="David Miller"`). A name found by the model now
+  takes in the name-shaped words right next to it on the same line, skipping function words,
+  technical words and the capital that starts a sentence. On 120 test sentences with accented and
+  non-Western names, partial leaks went from 4 to 0 with the default models.
 - With the GLiNER backend, a bare 10-digit number was still replaced as `UK_NHS` (phone numbers,
   timestamps): the GLiNER backend built its own list of recognizers and kept Presidio's
   `UK_NHS` and `IT_VAT_CODE`, which need no keyword. It now uses the same list as the spaCy
