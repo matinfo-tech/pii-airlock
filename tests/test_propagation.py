@@ -51,6 +51,14 @@ def test_a_persons_name_is_replaced_as_a_path_segment(text, expected):
     assert _found(_engine_finding("Jean Dupont"), text) == expected
 
 
+def test_a_name_with_a_dotless_i_is_found_again_in_capitals():
+    # The case-insensitive match pairs I with ı, which casefold() keeps apart: the match
+    # was then not found among the terms (KeyError, so the whole text failed).
+    text = "Işık Yılmaz signed. IŞIK YILMAZ approved; YILMAZ filed it."
+    assert _found(_engine_finding("Işık Yılmaz"), text) == [
+        "IŞIK YILMAZ", "Işık Yılmaz", "YILMAZ"]
+
+
 def test_the_first_word_of_a_name_matches_only_as_written():
     eng = _engine_finding("Max Keller")
     text = "Max Keller wrote it; set max-width, call Math.max, then max out. Max agreed."

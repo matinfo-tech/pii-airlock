@@ -547,6 +547,19 @@ def _propagation_regex(terms: tuple[tuple[str, bool], ...]) -> re.Pattern:
     return re.compile(r"(?<![^\W_])(?:" + "|".join(parts) + r")(?![^\W_])")
 
 
+def _matched_term(
+    terms: dict[tuple[str, bool], tuple[str, float, str, bool]], word: str,
+) -> tuple[str, float, str, bool]:
+    """The term the propagation regex matched as `word`. Its case-insensitive part pairs
+    letters that casefold() keeps apart (I and the dotless ı: IŞIK for Işık), so a miss
+    on the casefold() key is settled with the regex's own rule."""
+    found = terms.get((word.casefold(), True)) or terms.get((word, False))
+    if found is None:
+        found = next(v for (t, any_case), v in terms.items()
+                     if any_case and re.fullmatch(re.escape(t), word, re.IGNORECASE))
+    return found
+
+
 _VERSION_BEFORE = re.compile(
     r"(?:\bv|\bver\.?|\bversion|\brelease|\bbuild)\s*$|[A-Za-z]/$", re.I)  # Chrome/1.2.3.4
 
@@ -621,7 +634,6 @@ def _propagate(
     if not terms:
         return []
     rx = _propagation_regex(tuple(sorted(terms)))
-    lookup = {(t.casefold() if ci else t, ci): v for (t, ci), v in terms.items()}
     taken = [(d.start, d.end) for d in detections]
     tokens: list[tuple[int, int]] | None = None
     out = []
@@ -629,8 +641,7 @@ def _propagate(
         if any(m.start() < e and s < m.end() for s, e in taken):
             continue  # already detected
         word = m.group(0)
-        entity, score, spelling, named = (lookup.get((word.casefold(), True))
-                                          or lookup[(word, False)])
+        entity, score, spelling, named = _matched_term(terms, word)
         if tokens is None:
             tokens = [(s, e) for s, e, _ in structure.technical_spans(text)]
         inside = [t for t in tokens if t[0] < m.end() and m.start() < t[1]]
