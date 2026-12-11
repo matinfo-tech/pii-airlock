@@ -153,23 +153,64 @@ def _file_text(data: bytes) -> str | None:
     return data.decode("utf-8", errors="replace")
 
 
-def _read_file_texts(tool_input: dict, cwd: str | None, config: Config) -> list[str]:
-    """What Claude's Read tool will send of a file, as texts to scan.
+def _skip_line(fh) -> bool:
+    """Read past one line in pieces (a minified file can be one huge line); False at the end."""
+    while True:
+        piece = fh.readline(65536)
+        if not piece or piece.endswith(b"\n"):
+            return bool(piece)
+
+
+def _lines(fh, offset, limit, most: int, name: str) -> bytes:
+    """The lines Read sends with `offset` (from 1) and `limit`, counted as Read counts them
+    (a line ends with a newline), refused past `most` bytes: the size limit applies to what
+    is sent, not to the whole file. Never holds more than `most` bytes."""
+    start = max((offset if isinstance(offset, int) else 1) - 1, 0)
+    for _ in range(start):
+        if not _skip_line(fh):
+            return b""
+    part = bytearray()
+    count = 0
+    while not isinstance(limit, int) or count < limit:
+        line = fh.readline(most + 1 - len(part))
+        if not line:
+            break
+        part += line
+        if len(part) > most:
+            raise _ScanError(f"{name} from line {start + 1} is over hook_max_file_bytes "
+                             f"({most})")
+        count += line.endswith(b"\n")
+    return bytes(part)
+
+
+def _read_file_texts(tool_input: dict, cwd: str | None,
+                     config: Config) -> tuple[list[str], str | None]:
+    """What Claude's Read tool will send of a file, as texts to scan, and a note for the
+    user when it goes unchecked (a picture).
 
     A PDF or Word file is read like the gateway reads one: its text, properties, form
     fields and comments; a part that cannot be read (a scanned page, a file inside it)
     cannot be checked. A picture is not read, as in the gateway. Any other binary file
-    cannot be checked.
+    cannot be checked. A text file read in part (`offset`, `limit`) is read in part.
     """
     raw_path = tool_input.get("file_path")
     if not isinstance(raw_path, str) or not raw_path:
-        return []
+        return [], None
     path = Path(raw_path).expanduser()
     if not path.is_absolute() and cwd:
         path = Path(cwd) / path
     if not path.is_file():
-        return []  # Read will fail on its own; nothing leaves the machine
+        return [], None  # Read will fail on its own; nothing leaves the machine
+    offset, limit = tool_input.get("offset"), tool_input.get("limit")
     try:
+        if isinstance(offset, int) or isinstance(limit, int):
+            with path.open("rb") as fh:
+                head = fh.read(8192)
+                if binary.sniff(head) is None and _file_text(head) is not None \
+                        and not head.startswith(tuple(bom for bom, _ in _BOMS)):
+                    fh.seek(0)
+                    part = _lines(fh, offset, limit, config.hook_max_file_bytes, path.name)
+                    return [part.decode("utf-8", errors="replace")], None
         size = path.stat().st_size
         if size > config.hook_max_file_bytes:
             raise _ScanError(
@@ -186,38 +227,50 @@ def _read_file_texts(tool_input: dict, cwd: str | None, config: Config) -> list[
         if parts:
             raise _ScanError(f"{path.name} holds parts that cannot be read: "
                              f"{binary.listing(parts)}")
-        return texts
+        return texts, None
     if kind is not None and kind.startswith(binary.MEDIA):
-        return []
+        return [], (f"pii-airlock: {path.name} is a picture or a recording: it is sent as it "
+                    "is, unchecked (names or numbers shown in it are not detected).")
     text = _file_text(data)
     if text is None:
         raise _ScanError(f"{path.name} is a binary file, its content cannot be checked")
-    offset, limit = tool_input.get("offset"), tool_input.get("limit")
-    if isinstance(offset, int) or isinstance(limit, int):
+    if isinstance(offset, int) or isinstance(limit, int):  # UTF-16 or UTF-32 text
         lines = text.splitlines(keepends=True)
         start = max((offset or 1) - 1, 0)
         end = start + limit if isinstance(limit, int) else None
         text = "".join(lines[start:end])
-    return [text]
+    return [text], None
 
 
-def _analyze(config: Config, event: dict, texts: list[str]) -> list[tuple[str, list[Detection]]]:
-    """(chunk, detections) for every chunk of `texts`, via the daemon if it answers."""
+Results = list[tuple[str, list[Detection]]]
+
+# Told to the user when the daemon did not answer and `hook_fallback: regex` checked alone.
+_NAMES_NOT_CHECKED = ("pii-airlock: names and places were not checked: the background helper "
+                      "was not ready, and `hook_fallback: regex` finds patterns only (e-mails, "
+                      "phones, IDs, secrets).")
+
+
+def _analyze(config: Config, event: dict, texts: list[str]) -> tuple[Results, bool]:
+    """(chunk, detections) for every chunk of `texts`, via the daemon if it answers, and
+    whether names and places were looked for (not when the regex fallback stood in)."""
     chunks = [c for text in texts if text and text.strip() for c in _chunks(text)]
     if not chunks:
-        return []
+        return [], True
     cwd = event.get("cwd") or None
     if config.hook_daemon != "off":
         found = daemon.detect(cwd, chunks)  # DaemonError: detection failed, fail closed
         if found is not None:
             return [(chunk, [Detection(*d) for d in dets])
-                    for chunk, dets in zip(chunks, found, strict=True)]
+                    for chunk, dets in zip(chunks, found, strict=True)], True
         if config.hook_daemon == "auto":
             with contextlib.suppress(OSError):
                 daemon.spawn(cwd)  # ready for the next call; this one runs here
-    engine = ScrubEngine(config, regex_only=config.hook_fallback == "regex")
+    # `hook_daemon: off` with the regex fallback is a choice: nothing to tell then.
+    regex_only = config.hook_fallback == "regex"
+    engine = ScrubEngine(config, regex_only=regex_only)
     engine.prime(chunks)
-    return [(chunk, engine.detect(chunk)) for chunk in chunks]
+    names_checked = not regex_only or config.hook_daemon == "off"
+    return [(chunk, engine.detect(chunk)) for chunk in chunks], names_checked
 
 
 # Code is not prose, and NER reads it badly: `npm` as an organisation, `customer.txt`
@@ -276,8 +329,10 @@ def _emit(payload: dict) -> None:
 _FILE_READERS = frozenset({"Read", "read", "view"})
 
 
-def _tool_texts(tool: str, tool_input: dict, event: dict, config: Config) -> list[str] | None:
-    """Strings to scan for this tool call, or None if the tool is not covered.
+def _tool_texts(tool: str, tool_input: dict, event: dict,
+                config: Config) -> tuple[list[str], list[str]] | None:
+    """Strings to scan for this tool call and notes for the user, or None if the tool is
+    not covered.
 
     Claude Code's tools: the declared fields only (a file path is not content). MCP tools
     and Copilot's tools (bash, edit, create, view, web_fetch, ... all lower case, unlike
@@ -294,10 +349,14 @@ def _tool_texts(tool: str, tool_input: dict, event: dict, config: Config) -> lis
         texts = []
         for field in fields:
             texts.extend(_collect_strings(tool_input.get(field)))
+    notes = []
     if tool in _FILE_READERS:
         path = tool_input.get("file_path") or tool_input.get("path")
-        texts += _read_file_texts({**tool_input, "file_path": path}, event.get("cwd"), config)
-    return texts
+        content, note = _read_file_texts({**tool_input, "file_path": path}, event.get("cwd"),
+                                         config)
+        texts += content
+        notes += [note] if note else []
+    return texts, notes
 
 
 def _is_code_file(path) -> bool:
@@ -318,15 +377,53 @@ def _code_texts(tool: str, tool_input: dict, texts: list[str]) -> list[bool]:
     return [text in paths for text in texts]
 
 
-def _scan(config: Config, event: dict, texts: list[str], code: list[bool]):
+def _scan(config: Config, event: dict, texts: list[str],
+          code: list[bool]) -> tuple[Results, bool]:
     """_analyze, then the code-noise filter on the chunks that come from code."""
-    results = _analyze(config, event, texts)
+    results, names_checked = _analyze(config, event, texts)
     flags = [c for text, c in zip(texts, code, strict=True)
              if text and text.strip() for _ in _chunks(text)]
-    if not any(flags):
-        return results
-    return [_drop_code_noise([r])[0] if c else r
-            for r, c in zip(results, flags, strict=True)]
+    if any(flags):
+        results = [_drop_code_noise([r])[0] if c else r
+                   for r, c in zip(results, flags, strict=True)]
+    return results, names_checked
+
+
+_PREVIEW_WIDTH = 120
+
+
+def _masked_line(chunk: str, start: int, end: int, dets: list[Detection]) -> str:
+    """The line of `chunk` around [start, end), each detection in it shown as its type."""
+    a = chunk.rfind("\n", 0, start) + 1
+    b = chunk.find("\n", end)
+    b = len(chunk) if b < 0 else b
+    out, pos = [], a
+    for d in dets:  # sorted, not overlapping
+        if d.end <= a or d.start >= b:
+            continue
+        out += [chunk[pos:max(d.start, a)], f"[{d.entity_type}]"]
+        pos = min(d.end, b)
+    line = ("".join(out) + chunk[pos:b]).strip()
+    if len(line) <= _PREVIEW_WIDTH:
+        return line
+    i = max(line.find("[") - 40, 0)  # around the first value
+    return ("…" if i else "") + line[i:i + _PREVIEW_WIDTH] + "…"
+
+
+def _preview(results: Results, written: set[str], most: int = 3) -> str:
+    """Where the values are, each shown as its type: the lines of text Claude wrote (a
+    command, an edit) that hold one. Never a file Claude has not seen, whose other words
+    the message would show."""
+    lines: list[str] = []
+    for chunk, dets in results:
+        if chunk not in written:
+            continue
+        dets = _dedupe_overlaps(dets)
+        for d in dets:
+            line = _masked_line(chunk, d.start, d.end, dets)
+            if line not in lines:
+                lines.append(line)
+    return "".join(f"\n  {line}" for line in lines[:most])
 
 
 # Shell tools (Claude Code's Bash, Copilot's bash and powershell), and the commands of
@@ -362,48 +459,58 @@ def run_pre_tool_use() -> None:
         return
     decision = "deny" if config.hook_decision == "deny" else "ask"
 
+    notes: list[str] = []
     try:
         with _quiet():
-            texts = _tool_texts(tool, tool_input, event, config)
-            if texts is not None and config_error is not None:
+            covered = _tool_texts(tool, tool_input, event, config)
+            if covered is not None and config_error is not None:
                 raise config_error
-            if texts is None:
+            if covered is None:
                 return  # tool not covered; no decision -> allow
-            found = _types(_scan(config, event, texts,
-                                 _code_texts(tool, tool_input, texts)))
+            texts, notes = covered
+            results, names_checked = _scan(config, event, texts,
+                                           _code_texts(tool, tool_input, texts))
+            if not names_checked:
+                notes.append(_NAMES_NOT_CHECKED)
+            found = _types(results)
     except _FAILURES as exc:
         if config.hook_on_error == "open":
             return
         reason = f"pii-airlock could not check {tool} input for PII: {_error_text(exc)}"
     else:
         if not found:
+            if notes:
+                _emit({"systemMessage": " ".join(notes)})
             return
+        where = _preview(results, set(_collect_strings(tool_input)))
         reason = (
-            f"pii-airlock: PII detected in {tool} input — {_summary(found)}. "
+            f"pii-airlock: PII detected in {tool} input — {_summary(found)}.{where}\n"
             f"Review before this leaves your machine. {_FALSE_POSITIVE_HINT}"
         )
         blocked = _blocked(config, found)
         if blocked:
             decision = "deny"
             reason = (f"pii-airlock: {tool} input blocked by policy (entity_actions) — "
-                      f"{_summary(blocked)}. Use a placeholder instead.")
-    _decide(decision, reason)
+                      f"{_summary(blocked)}.{where}\nUse a placeholder instead.")
+    _decide(decision, reason, notes)
 
 
-def _decide(decision: str, reason: str) -> None:
+def _decide(decision: str, reason: str, notes: list[str] | None = None) -> None:
     """A PreToolUse reply. One for both harnesses: Claude Code reads the nested object and
-    ignores the top-level keys (checked against the claude CLI); Copilot reads the others."""
-    _emit(
-        {
+    ignores the top-level keys (checked against the claude CLI); Copilot reads the others.
+    `notes` are shown to the user only."""
+    payload: dict = {
+        "permissionDecision": decision,
+        "permissionDecisionReason": reason,
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
             "permissionDecision": decision,
             "permissionDecisionReason": reason,
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": decision,
-                "permissionDecisionReason": reason,
-            }
-        }
-    )
+        },
+    }
+    if notes:
+        payload["systemMessage"] = " ".join(notes)
+    _emit(payload)
 
 
 def run_user_prompt_submit() -> None:
@@ -418,7 +525,7 @@ def run_user_prompt_submit() -> None:
         with _quiet():
             if config_error is not None:
                 raise config_error
-            results = _analyze(config, event, [prompt])
+            results, names_checked = _analyze(config, event, [prompt])
             found = _types(results)
             blocked = _blocked(config, found)
             scrubbed = None
@@ -437,7 +544,10 @@ def run_user_prompt_submit() -> None:
         })
         return
 
+    note = {} if names_checked else {"systemMessage": _NAMES_NOT_CHECKED}
     if not found:
+        if note:
+            _emit(note)
         return
     summary = _summary(found)
     if block or blocked:
@@ -450,12 +560,12 @@ def run_user_prompt_submit() -> None:
         reason += f"\n\n{_FALSE_POSITIVE_HINT}"
         if not blocked:
             reason += " Set `prompt_decision: warn` to send prompts with a warning instead."
-        _emit({"decision": "block", "reason": reason})
+        _emit({"decision": "block", "reason": reason, **note})
         return
     _emit(
         {
             "systemMessage": f"⚠ pii-airlock: your prompt contains PII — {summary}. "
-                             "It was sent unchanged.",
+                             "It was sent unchanged." + (f" {_NAMES_NOT_CHECKED}" if note else ""),
             "hookSpecificOutput": {
                 "hookEventName": "UserPromptSubmit",
                 "additionalContext": (

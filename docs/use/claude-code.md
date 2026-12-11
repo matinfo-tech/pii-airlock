@@ -72,7 +72,20 @@ The hooks **detect and block or ask**. They do not silently rewrite what you sen
 does not allow it. For a silent, reversible rewrite use the [gateway](/use/gateway) or
 [`scrub`](/use/files-and-text).
 
-Every message tells you what type was found (for example "2 emails") but never repeats the value itself.
+Every message tells you what type was found (for example "2 emails") but never repeats the value itself. For text
+Claude wrote, such as a command or an edit, it shows the line with each value replaced by its type, so you can see
+where it is:
+
+```text
+pii-airlock: PII detected in Bash input — PERSON×1, EMAIL_ADDRESS×1.
+  git commit -m "Fix invoice export" --author="[PERSON] <[EMAIL_ADDRESS]>" && git push
+```
+
+For a file Claude asks to read, only the types are shown: Claude has not seen that file, and the rest of the line
+could hold something the check missed.
+
+A picture or a recording that Claude reads is sent as it is: names or numbers shown in it cannot be detected. A
+note tells you when that happens.
 
 Claude cannot run `pii-airlock restore` or `pii-airlock detect`: both print the real values, which would then
 reach the model. The hook always blocks them, whatever your settings. Run them in your own terminal.
@@ -150,7 +163,9 @@ on any call that finds it stopped. With the helper up, a prompt of a few lines i
 stops after 30 idle minutes.
 
 Long texts take longer: about 1 second for 20 KB, 2.5 seconds for 200 KB and about a minute for 2 MB
-(`hook_max_file_bytes`, default 2 MB, is the largest file a Read may pass).
+(`hook_max_file_bytes`, default 2 MB, is the largest file a Read may pass). When Claude reads only some lines of
+a file (`offset`, `limit`), the limit applies to those lines, so a few lines of a large log are checked, not
+refused.
 
 ```bash
 pii-airlock daemon status   # also shown by `pii-airlock status`
@@ -169,5 +184,6 @@ pii-airlock daemon stop
 - **Lifetime.** It exits after `hook_daemon_idle_minutes` (default 30) without calls. Nothing leaves your machine.
 - **When it is down.** With `hook_fallback: inprocess` (default) the hook loads the models itself. With
   `hook_fallback: regex` it uses patterns only, in milliseconds: emails, phones, IBANs, cards, IPs, FR/CH IDs,
-  secrets and your deny list. **Names and places are not detected in that mode.**
+  secrets and your deny list. **Names and places are not detected in that mode**, and each check that ran that
+  way says so in a note.
 - **Turn it off.** `hook_daemon: off`.

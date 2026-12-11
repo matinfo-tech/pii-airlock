@@ -18,7 +18,8 @@ def _run(monkeypatch, capsys, event, found=("EMAIL_ADDRESS",)):
     def analyze(_config, _event, texts):
         seen.extend(texts)
         dets = [SimpleNamespace(entity_type=t, start=0, end=0, score=1.0) for t in found]
-        return [(text, dets if i == 0 else []) for i, text in enumerate(texts) if text.strip()]
+        return [(text, dets if i == 0 else []) for i, text in enumerate(texts)
+                if text.strip()], True
 
     monkeypatch.setattr(_common, "_analyze", analyze)
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(event)))

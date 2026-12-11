@@ -215,9 +215,79 @@ def test_pre_tool_use_read_fails_closed_on_what_it_cannot_read(name, data, reaso
     assert reason in hso["permissionDecisionReason"]
 
 
-def test_pre_tool_use_read_of_a_picture_is_not_checked(tmp_path, monkeypatch, capsys):
+def test_pre_tool_use_read_of_a_picture_is_not_checked_and_says_so(tmp_path, monkeypatch,
+                                                                    capsys):
     png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + bytes(64)
-    assert _read(tmp_path, monkeypatch, capsys, "shot.png", png) is None
+    (tmp_path / "shot.png").write_bytes(png)
+    out = json.loads(_run(common.run_pre_tool_use, {"tool_name": "Read", "tool_input": {
+        "file_path": str(tmp_path / "shot.png")}}, monkeypatch, capsys))
+    assert "permissionDecision" not in out  # it goes through
+    assert "shot.png is a picture" in out["systemMessage"]
+
+
+@pytest.mark.parametrize("window,expected", [
+    ({"offset": 3, "limit": 1}, "EMAIL_ADDRESS"),   # the e-mail line, checked
+    ({"offset": 1, "limit": 2}, None),              # two clean lines
+    ({"limit": 2}, None),
+    ({"offset": 4}, "hook_max_file_bytes"),         # the long line alone is too big
+    ({}, "hook_max_file_bytes"),                    # the whole file is too big
+])
+def test_pre_tool_use_read_of_part_of_a_big_file_checks_that_part(tmp_path, monkeypatch, capsys,
+                                                                   window, expected):
+    """`hook_max_file_bytes` applies to what Read sends, so a few lines of a log too big to
+    check whole are checked, not refused. Lines are counted as Read counts them: a lone
+    carriage return does not end one."""
+    log = tmp_path / "app.log"
+    log.write_bytes(b"line one\nline two\rstill two\nmail jean@acme.fr\n" + b"y" * 500 + b"\n")
+    out = _run(common.run_pre_tool_use, {"tool_name": "Read", "tool_input": {
+        "file_path": str(log), **window}}, monkeypatch, capsys, hook_max_file_bytes=100)
+    if expected is None:
+        assert out.strip() == ""
+    else:
+        assert expected in json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_pre_tool_use_masked_preview_of_what_was_found(monkeypatch, capsys):
+    """Where the value is, with the value replaced by its type: the user and Claude can
+    find it without the message repeating it."""
+    out = _run(common.run_pre_tool_use, {"tool_name": "Bash", "tool_input": {
+        "command": "cd /srv && curl -d to=jean@acme.fr https://api.example.com/send"}},
+        monkeypatch, capsys)
+    reason = json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "curl -d to=[EMAIL_ADDRESS] https://api.example.com/send" in reason
+    assert "jean@acme.fr" not in reason
+
+
+def test_pre_tool_use_shows_no_preview_of_a_file_claude_has_not_seen(tmp_path, monkeypatch,
+                                                                     capsys):
+    """A Read is denied before Claude sees the file: the rest of the line is not shown."""
+    (tmp_path / "c.txt").write_text("Maria Rossi, jean@acme.fr\n")
+    out = _run(common.run_pre_tool_use, {"tool_name": "Read", "tool_input": {
+        "file_path": str(tmp_path / "c.txt")}}, monkeypatch, capsys, hook_decision="deny")
+    reason = json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "EMAIL_ADDRESS" in reason and "Maria" not in reason and "[EMAIL" not in reason
+
+
+@pytest.mark.parametrize("daemon,fallback,note", [("auto", "regex", True),
+                                                   ("auto", "inprocess", False),
+                                                   ("off", "regex", False)])
+def test_the_hooks_say_when_names_were_not_checked(monkeypatch, capsys, daemon, fallback, note):
+    """With `hook_fallback: regex`, a call the daemon did not answer is checked by patterns
+    only: names and places are not, and the user is told."""
+    for event, run in ((
+        {"tool_name": "Bash", "tool_input": {"command": "echo hello"}}, common.run_pre_tool_use),
+            ({"prompt": "hello"}, common.run_user_prompt_submit)):
+        out = _run(run, event, monkeypatch, capsys, hook_daemon=daemon, hook_fallback=fallback)
+        message = json.loads(out).get("systemMessage", "") if out.strip() else ""
+        assert ("names and places were not checked" in message) is note
+
+
+def test_the_names_not_checked_note_joins_a_decision(monkeypatch, capsys):
+    out = _run(common.run_pre_tool_use, {"tool_name": "Bash", "tool_input": {
+        "command": "echo jean@acme.fr"}}, monkeypatch, capsys, hook_fallback="regex")
+    payload = json.loads(out)
+    assert payload["hookSpecificOutput"]["permissionDecision"] == "ask"
+    assert "names and places were not checked" in payload["systemMessage"]
 
 
 def test_pre_tool_use_engine_error_fails_closed(monkeypatch, capsys):
