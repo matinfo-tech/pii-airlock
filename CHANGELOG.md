@@ -39,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A file with Windows line endings (`\r\n`) was checked less well than the same file with Unix ones. The rules
+  about lines did not apply: column titles of a Markdown table such as `Area` or `Owner` were flagged as names
+  (reading a README on Windows asked for confirmation), and in code a name alone on its line could be dropped. Every
+  rule now reads such a file as it reads the Unix one. Found by the new weekly tests on Windows.
 - When the name model found only part of a name, the rest was sent in clear: "Please call Ms Ayşe
   Yılmaz back" became "Please call `<PERSON_1>` Yılmaz back". This happened most with letters such
   as `ı` or `ễ`, and with a name in quotes (`client="David Miller"`). A name found by the model now

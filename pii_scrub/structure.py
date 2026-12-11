@@ -85,6 +85,12 @@ _LONGEST_PREFIX_FIRST = sorted(_NAME_PREFIXES, key=len, reverse=True)  # "Lee" b
 LINE_OPENERS = " \t#*-+>/|:;.!?\"'`"
 
 
+def unix_lines(text: str) -> str:
+    """`text` with "\\n" line ends and the same length, so every offset still holds:
+    "\\r\\n" (Windows) becomes " \\n", a lone "\\r" (old Mac) "\\n"."""
+    return text.replace("\r\n", " \n").replace("\r", "\n")
+
+
 def is_identifier(word: str) -> bool:
     """CamelCase like `UserService` or `setCount`, which a name is not ("McDonald" is)."""
     for prefix in _LONGEST_PREFIX_FIRST:

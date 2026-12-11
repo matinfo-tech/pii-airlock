@@ -95,8 +95,9 @@ def test_developer_commands_get_no_decision(hook, command):
     ("README.md", README), ("package.json", PACKAGE_JSON), ("server.log", SERVER_LOG),
     ("pytest-output.txt", OUTPUT),
 ])
-def test_reading_developer_files_gets_no_decision(hook, tmp_path, name, content):
-    (tmp_path / name).write_text(content, encoding="utf-8")
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["unix", "windows"])
+def test_reading_developer_files_gets_no_decision(hook, tmp_path, name, content, newline):
+    (tmp_path / name).write_text(content, encoding="utf-8", newline=newline)
     assert hook(common.run_pre_tool_use,
                 {"tool_name": "Read", "tool_input": {"file_path": str(tmp_path / name)}}) is None
 

@@ -203,6 +203,11 @@ class ScrubEngine:
         """
         if not text.strip():
             return []
+        if "\r" in text:
+            # Windows ("\r\n") and old Mac ("\r") line ends: every rule reads "\n" lines
+            # (table titles, headings, sentence starts). A view of the same length keeps
+            # every offset, so its detections point at the same characters in `text`.
+            return self.detect(structure.unix_lines(text), language, known)
         view = nfc.composed(text)
         if view is not None:
             # Accents written as separate marks ("He\u0301le\u0300ne", from macOS file

@@ -84,4 +84,6 @@ def keep(text: str, detection: Detection) -> bool:
 
 
 def filter_detections(text: str, detections: list[Detection]) -> list[Detection]:
+    if "\r" in text:  # read Windows lines as "\n" lines; the offsets are the same
+        text = structure.unix_lines(text)
     return [d for d in detections if keep(text, d)]
