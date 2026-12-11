@@ -62,7 +62,7 @@ _NOT_IN_A_NAME = re.compile(r"[^A-Za-z0-9_-]+")
 
 #: Where a tool call or its result holds free-form JSON, by the key of the object
 #: around it (Gemini). Anthropic's is the ``input`` of a ``*tool_use`` block.
-_TOOL_DATA_KEYS = {"functionCall": "args", "function_call": "args",
+_TOOL_DATA_KEYS: dict[str | None, str] = {"functionCall": "args", "function_call": "args",
                    "functionResponse": "response", "function_response": "response"}
 #: JSON Schema keywords whose value is sample data, an object included.
 _SCHEMA_DATA_KEYS = frozenset({"default", "examples", "const"})

@@ -27,6 +27,7 @@ leaves the machine and restores the originals in the reply. Python package `pii_
 ```bash
 pip install -e ".[dev,all]"
 ruff check .                         # lint, must pass
+mypy                                 # types, must pass
 pytest -q                            # tests, offline, must pass
 python -m tests.eval.run_eval -v     # detection quality (needs the small spaCy models)
 python -m tests.eval.run_eval --gate --models en=en_core_web_md,fr=fr_core_news_md \
@@ -43,6 +44,7 @@ cd docs && npm ci && npm run build   # build the docs site, must pass when docs 
 - **Add a test** for every behaviour change. Detection changes also need a labeled case in `tests/eval/corpus.jsonl`.
 - **Version bumps** touch `pyproject.toml`, `pii_scrub/__init__.py` and `plugins/pii-airlock/.claude-plugin/plugin.json`
   together (a test checks all three).
+- **Types.** `mypy` must pass. Prefer a precise type or a narrowing check to `# type: ignore`.
 - **Docs.** User-facing change means updating `docs/` and the `[Unreleased]` section of `CHANGELOG.md`. Keep the
   README short: it points to the docs site for detail.
 - Match the surrounding style: type hints, `from __future__ import annotations`, small focused modules.

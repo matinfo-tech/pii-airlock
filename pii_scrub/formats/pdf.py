@@ -73,8 +73,8 @@ class PdfHandler(Handler):
     def _content(self) -> tuple[str, list[str], list[tuple[str, str]]]:
         """(page text, the other texts, unreadable parts), read once per file."""
         try:
-            from pdfminer.pdfdocument import PDFDocument  # type: ignore
-            from pdfminer.pdfparser import PDFParser  # type: ignore
+            from pdfminer.pdfdocument import PDFDocument
+            from pdfminer.pdfparser import PDFParser
         except ImportError as exc:  # pragma: no cover - depends on install
             raise MissingExtra("pdf", "pdfminer.six") from exc
 
@@ -92,16 +92,17 @@ class PdfHandler(Handler):
 def _pages(doc) -> tuple[str, list[tuple[str, str]]]:
     """The text of every page, as pdfminer's extract_text writes it, and the pages that
     show something but have no readable text."""
-    from pdfminer.converter import TextConverter  # type: ignore
-    from pdfminer.layout import LAParams  # type: ignore
-    from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager  # type: ignore
-    from pdfminer.pdfpage import PDFPage  # type: ignore
+    from pdfminer.converter import TextConverter
+    from pdfminer.layout import LAParams
+    from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
+    from pdfminer.pdfpage import PDFPage
 
     class Pages(TextConverter):
         """Collects each page's text, and whether the page draws a picture or a shape."""
 
         def __init__(self, rsrcmgr) -> None:
-            super().__init__(rsrcmgr, io.StringIO(), laparams=LAParams())
+            self.out = io.StringIO()
+            super().__init__(rsrcmgr, self.out, laparams=LAParams())
             self.pages: list[tuple[str, bool]] = []
             self.drawn = False
 
@@ -113,9 +114,9 @@ def _pages(doc) -> tuple[str, list[tuple[str, str]]]:
 
         def receive_layout(self, ltpage) -> None:
             super().receive_layout(ltpage)
-            self.pages.append((self.outfp.getvalue(), self.drawn))
-            self.outfp.seek(0)
-            self.outfp.truncate()
+            self.pages.append((self.out.getvalue(), self.drawn))
+            self.out.seek(0)
+            self.out.truncate()
             self.drawn = False
 
     rsrcmgr = PDFResourceManager()
@@ -141,11 +142,14 @@ def _strings(doc) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     Walks every object of the file, so a property, a form value or a comment is found
     wherever the producer put it. An array's strings take the key of the array.
     """
-    from pdfminer.pdftypes import PDFObjectNotFound, PDFObjRef, PDFStream  # type: ignore
-    from pdfminer.psparser import PSLiteral  # type: ignore
+    from pdfminer.pdftypes import PDFObjectNotFound, PDFObjRef, PDFStream
+    from pdfminer.psparser import PSLiteral
 
     def name(value) -> str:
-        return value.name if isinstance(value, PSLiteral) else ""
+        if not isinstance(value, PSLiteral):
+            return ""
+        # pdfminer keeps a name that is not UTF-8 as bytes
+        return value.name if isinstance(value.name, str) else value.name.decode("latin-1")
 
     stack: list[tuple[str, object]] = [("Info", info) for info in doc.info]
     seen: set[int] = set()
@@ -242,7 +246,7 @@ def _is_text(key: str, text: str) -> bool:
 
 def _text(raw: bytes) -> str:
     """A PDF string as text: UTF-16 or UTF-8 with a byte order mark, else PDFDocEncoding."""
-    from pdfminer.utils import decode_text  # type: ignore
+    from pdfminer.utils import decode_text
 
     for bom, codec in _BOMS:
         if raw.startswith(bom):

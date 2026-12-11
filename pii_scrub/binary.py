@@ -133,14 +133,14 @@ def check(parts: list[tuple[str | None, str]], mode: str, detect: Detect) -> str
         except Exception as exc:  # a broken file: never forward what was not read
             return (f"pii-airlock: request not sent — a {DOCUMENTS[mime]} document could "
                     f"not be read ({type(exc).__name__}).")
-        parts = unreadable(unchecked)
-        if parts:
+        hidden = unreadable(unchecked)
+        if hidden:
             return (f"pii-airlock: request not sent — a {DOCUMENTS[mime]} document holds "
-                    f"parts that cannot be checked for personal data: {listing(parts)}. "
+                    f"parts that cannot be checked for personal data: {listing(hidden)}. "
                     "Send its text instead (a scanned page needs OCR first), or set "
                     "`binary_parts: allow`.")
         found += counts
-        media += len(unchecked) - len(parts)
+        media += len(unchecked) - len(hidden)
     if found:
         kinds = ", ".join(f"{t}×{n}" for t, n in sorted(found.items()))
         return (f"pii-airlock: request not sent — an attached document contains personal "

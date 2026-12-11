@@ -16,10 +16,11 @@ pip install -e ".[dev,all]"
 
 ```bash
 ruff check .        # lint (also: ruff format .)
+mypy                # types
 pytest -q           # unit + integration tests, fully offline
 ```
 
-Both must pass.
+All three must pass.
 
 After changing a detection rule, also run the property tests with a longer random search
 (`tests/test_properties.py`: technical tokens are never names, names beside them are still

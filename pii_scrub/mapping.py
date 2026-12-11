@@ -122,7 +122,7 @@ class Mapping:
             self._fakes[token] = value
             self._restore_rx = None
         elif self._key is not None:
-            token = self._stable_token(entity_type, value)
+            token = self._stable_token(self._key, entity_type, value)
         else:
             idx = self._counters.get(entity_type, 0)
             while True:
@@ -136,11 +136,11 @@ class Mapping:
         self._entities[token] = entity_type
         return token
 
-    def _stable_token(self, entity_type: str, value: str) -> str:
+    def _stable_token(self, key: bytes, entity_type: str, value: str) -> str:
         """``<ENTITY_nnnnnn>`` from HMAC(key, value); rehashed on a collision."""
         data = value.encode("utf-8", "surrogatepass")
         for attempt in count():
-            digest = hmac.new(self._key, b"%d\x00" % attempt + data, hashlib.sha256).digest()
+            digest = hmac.new(key,b"%d\x00" % attempt + data, hashlib.sha256).digest()
             token = f"<{entity_type}_{int.from_bytes(digest[:8], 'big') % 10**6:06d}>"
             if token not in self._reserved and token not in self._token_to_value:
                 return token
@@ -196,7 +196,7 @@ class Mapping:
                 local = value.split("@", 1)[0]
                 parts = [p for p in re.split(r"[._\-+]+", local) if p]
                 known = [self._part_fakes.get(p.casefold()) for p in parts]
-                names = [k.lower() for k in known] if parts and all(known) else []
+                names = [k.lower() for k in known if k] if parts and all(known) else []
                 fake = fakes.email(key, value, names, attempt)
             elif entity == "PHONE_NUMBER":
                 fake = fakes.phone(key, value, attempt)

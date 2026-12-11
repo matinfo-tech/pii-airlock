@@ -142,7 +142,8 @@ def build_analyzer(config):
             return results
 
     nlp_engine = SpacyNlpEngine(models=[{"lang_code": lang, "model_name": "blank"}])
-    nlp_engine.nlp = {lang: _blank_pipeline(lang)}  # tokenizer only, nothing to download
+    # Tokenizer only, nothing to download. Presidio types `nlp` as None until load().
+    nlp_engine.nlp = {lang: _blank_pipeline(lang)}  # type: ignore[assignment]
     registry = RecognizerRegistry(supported_languages=[lang])
     registry.load_predefined_recognizers(languages=[lang], nlp_engine=nlp_engine)
     registry.remove_recognizer("SpacyRecognizer")  # the blank pipeline has no NER

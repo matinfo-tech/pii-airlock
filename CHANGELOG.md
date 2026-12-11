@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A PDF whose attached file has a type name that is not UTF-8 was refused as "not a valid PDF".
+  It is now read, and the attachment is listed as a part that cannot be checked. Found by the
+  type checker (`mypy`), which now runs in CI.
 - Mappings, Claude Code's `settings.json`, the Copilot hook file, policy files, trust
   decisions and the daemon's address file are now written whole or not at all (a temporary file,
   then a rename). A crash or a full disk mid-save used to leave a truncated file: for a mapping,
