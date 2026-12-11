@@ -19,6 +19,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A name in a table pasted as text was often missed or typed as a place: alone in a cell, `Petit`
+  or `Garcia` has no context for the model. A column title (`Nom`, `Prénom`, `last_name`,
+  `Date of birth`, `AVS`…) now types the values below it in CSV, TSV and Markdown tables and in
+  forms with the label on its own line (`Nom :` then `Petit`), as the CSV file handler already
+  did. The titles themselves are no longer replaced as names. A column titled only `Name` or
+  `Nom` counts when the table has another column of personal data, so developer tables
+  (`| Name | Description |`) are left alone.
+- In code, a first name opening a comment (`# Marie fixed the totals`, `// Jean wrote this`,
+  `-- Sophie owns this table`) was dropped by the code filter as the capital opening a line. A
+  comment is now checked as prose.
+- A name the model found whole once and only in part elsewhere (`YILMAZ` of `IŞIK YILMAZ`) left
+  the other part in clear there. The whole name is now replaced.
+- A CSV column titled `IP address` or `MAC address` was masked as a postal address; its values
+  are now checked like any cell (the IP address recognizer finds them).
 - A name with a Turkish dotless ı (`Kılıç Arslan`) found again in capitals (`KILIÇ ARSLAN`)
   stopped the whole check with an error: the gateway refused the request and the hooks treated
   it as sensitive. Both spellings are now replaced.

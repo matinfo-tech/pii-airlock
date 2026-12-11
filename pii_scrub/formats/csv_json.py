@@ -9,60 +9,11 @@ from __future__ import annotations
 import csv
 import io
 import json
-import re
-import unicodedata
 from typing import Any
 
 from ..numbers import scrub_numbers
+from ..tables import column_entity
 from .base import Handler, Scrubber, Tokenizer
-
-# Column headers that mark every cell of the column as PII (normalized:
-# lowercase, no accents, separators -> space). A lone "Martin" in a cell has
-# no context for NER; the header is the context.
-_EXACT_HEADERS: dict[str, str] = {
-    **dict.fromkeys(
-        ["name", "full name", "fullname", "first name", "firstname", "last name", "lastname",
-         "surname", "given name", "family name", "nom", "prenom", "nom complet",
-         "nom de famille", "vorname", "nachname", "person"], "PERSON"),
-    **dict.fromkeys(["dob", "birthdate", "birthday", "naissance", "geburtsdatum"],
-                    "DATE_OF_BIRTH"),
-    **dict.fromkeys(["ssn", "nir", "avs", "ahv", "passport", "passeport"], "NATIONAL_ID"),
-}
-# Header words that mark the column wherever they appear ("work email").
-_HEADER_WORDS: dict[str, str] = {
-    **dict.fromkeys(["email", "mail", "courriel"], "EMAIL_ADDRESS"),
-    **dict.fromkeys(["phone", "telephone", "tel", "mobile", "portable", "natel", "telefon",
-                     "handy", "fax"], "PHONE_NUMBER"),
-    **dict.fromkeys(["address", "adresse", "street", "rue", "strasse"], "ADDRESS"),
-    "iban": "IBAN_CODE",
-}
-_HEADER_PHRASES: dict[str, str] = {
-    "date of birth": "DATE_OF_BIRTH",
-    "birth date": "DATE_OF_BIRTH",
-    "date de naissance": "DATE_OF_BIRTH",
-    "social security": "NATIONAL_ID",
-    "securite sociale": "NATIONAL_ID",
-    "e mail": "EMAIL_ADDRESS",
-}
-
-
-def _normalize_header(cell: str) -> str:
-    text = unicodedata.normalize("NFKD", cell).encode("ascii", "ignore").decode().casefold()
-    return " ".join(re.split(r"[\s_\-.]+", text)).strip()
-
-
-def column_entity(header: str) -> str | None:
-    """Entity type for a column whose header says it holds PII, else None."""
-    h = _normalize_header(header)
-    if h in _EXACT_HEADERS:
-        return _EXACT_HEADERS[h]
-    for phrase, entity in _HEADER_PHRASES.items():
-        if f" {phrase} " in f" {h} ":
-            return entity
-    for word in h.split():
-        if word in _HEADER_WORDS:
-            return _HEADER_WORDS[word]
-    return None
 
 
 class CsvHandler(Handler):
