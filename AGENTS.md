@@ -17,7 +17,7 @@ leaves the machine and restores the originals in the reply. Python package `pii_
 | `pii_scrub/payload.py`, `proxy.py` | Gateway and provider adapters (OpenAI, Anthropic, Gemini) |
 | `pii_scrub/hooks/`, `hookinstall.py`, `daemon.py` | Claude Code and Copilot hooks, hook daemon |
 | `pii_scrub/project.py`, `policy.py`, `trust.py`, `config*.py` | Project home `.pii-airlock/`, policy, trust, settings |
-| `pii_scrub/cli.py` | CLI entry point |
+| `pii_scrub/cli/` | CLI: `common.py` (the Typer app, shared helpers), then one module per group of commands |
 | `plugins/pii-airlock/` | Claude Code plugin |
 | `tests/` | Offline tests (Presidio and spaCy are stubbed); `tests/eval/` is the detection quality corpus |
 | `docs/` | VitePress user guide (published at pii-airlock.matinfo.tech) |

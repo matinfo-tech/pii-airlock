@@ -6,9 +6,12 @@ import os
 from types import SimpleNamespace
 
 import pytest
+import typer
 from click import unstyle
 
 import pii_scrub.cli as cli
+from pii_scrub import __version__
+from pii_scrub.cli import common, health, install, text
 
 
 def _fake_config(models: dict[str, str], languages: list[str] | None = None) -> SimpleNamespace:
@@ -23,7 +26,7 @@ def _capture_echo(monkeypatch) -> list[tuple[str, bool]]:
     def _echo(message="", err=False, **kwargs):
         out.append((str(message), bool(err)))
 
-    monkeypatch.setattr(cli.typer, "echo", _echo)
+    monkeypatch.setattr(typer, "echo", _echo)
     return out
 
 
@@ -32,7 +35,7 @@ def test_download_models_installs_into_the_model_store(monkeypatch, tmp_path):
 
     out = _capture_echo(monkeypatch)
     monkeypatch.setattr(
-        cli, "_build_config", lambda lang, threshold: _fake_config({"en": "en_model"})
+        install, "_build_config", lambda lang, threshold: _fake_config({"en": "en_model"})
     )
     monkeypatch.setattr(models, "stored", lambda model: None)
     installed: list[str] = []
@@ -43,7 +46,7 @@ def test_download_models_installs_into_the_model_store(monkeypatch, tmp_path):
 
     monkeypatch.setattr(models, "install", _install)
 
-    cli.download_models(None)
+    install.download_models(None)
 
     assert installed == ["en_model"]
     assert out[-1][0] == "Done."
@@ -54,12 +57,12 @@ def test_download_models_skips_a_stored_model(monkeypatch, tmp_path):
 
     out = _capture_echo(monkeypatch)
     monkeypatch.setattr(
-        cli, "_build_config", lambda lang, threshold: _fake_config({"en": "en_model"})
+        install, "_build_config", lambda lang, threshold: _fake_config({"en": "en_model"})
     )
     monkeypatch.setattr(models, "stored", lambda model: tmp_path / "en_model-1.0")
     monkeypatch.setattr(models, "install", lambda *a, **k: (_ for _ in ()).throw(AssertionError))
 
-    cli.download_models(None)
+    install.download_models(None)
 
     assert "already in" in out[0][0] and out[-1][0] == "Done."
 
@@ -69,7 +72,7 @@ def test_download_models_reports_failed_models(monkeypatch):
 
     out = _capture_echo(monkeypatch)
     monkeypatch.setattr(
-        cli, "_build_config", lambda lang, threshold: _fake_config({"en": "en_model"})
+        install, "_build_config", lambda lang, threshold: _fake_config({"en": "en_model"})
     )
     monkeypatch.setattr(models, "stored", lambda model: None)
 
@@ -78,8 +81,8 @@ def test_download_models_reports_failed_models(monkeypatch):
 
     monkeypatch.setattr(models, "install", _install)
 
-    with pytest.raises(cli.typer.Exit) as exc:
-        cli.download_models(None)
+    with pytest.raises(typer.Exit) as exc:
+        install.download_models(None)
 
     assert exc.value.exit_code == 1
     rendered = unstyle("\n".join(text for text, _ in out))
@@ -90,15 +93,14 @@ def test_init_reports_ready(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     out = _capture_echo(monkeypatch)
     monkeypatch.setattr(
-        cli, "_build_config", lambda lang, threshold: _fake_config({"en": "en_model"})
+        install, "_build_config", lambda lang, threshold: _fake_config({"en": "en_model"})
     )
-    monkeypatch.setattr(cli, "_missing_proxy_deps", lambda: [])
-    monkeypatch.setattr(cli, "download_models", lambda lang: None)
+    monkeypatch.setattr(install, "download_models", lambda lang: None)
     monkeypatch.setattr(
-        cli, "_env_export_examples", lambda host, port: ["export OPENAI_BASE_URL=..."]
+        install, "_env_export_examples", lambda host, port: ["export OPENAI_BASE_URL=..."]
     )
 
-    cli.init(hooks=False, skip_models=False, host="127.0.0.1", port=8745)
+    install.init(hooks=False, skip_models=False, host="127.0.0.1", port=8745)
 
     rendered = unstyle("\n".join(text for text, _ in out))
     assert "✨ Done." in rendered and "✓ Guarding" in rendered
@@ -108,19 +110,19 @@ def test_init_reports_ready(monkeypatch, tmp_path):
 def test_doctor_exits_nonzero_when_missing_requirements(monkeypatch):
     out = _capture_echo(monkeypatch)
     monkeypatch.setattr(
-        cli, "_config_or_error", lambda: (_fake_config({"en": "en_model"}), None)
+        health, "_config_or_error", lambda: (_fake_config({"en": "en_model"}), None)
     )
-    monkeypatch.setattr(cli, "_missing_proxy_deps", lambda: [])
-    monkeypatch.setattr(cli, "_model_installed", lambda model: False)
-    monkeypatch.setattr(cli, "_daemon_status", lambda config: "not running")
+    monkeypatch.setattr(health, "_missing_proxy_deps", lambda: [])
+    monkeypatch.setattr(health, "_model_installed", lambda model: False)
+    monkeypatch.setattr(health, "_daemon_status", lambda config: "not running")
 
-    with pytest.raises(cli.typer.Exit) as exc:
-        cli.doctor()
+    with pytest.raises(typer.Exit) as exc:
+        health.doctor()
 
     assert exc.value.exit_code == 1
     assert unstyle(out[0][0]) == "✗ 1 problem to fix."
     rendered = unstyle("\n".join(text for text, _ in out))
-    assert f"✓ pii-airlock {cli.__version__}  (" in rendered
+    assert f"✓ pii-airlock {__version__}  (" in rendered
     assert "✗ en_model: missing" in rendered
     assert "download-models" in rendered
 
@@ -130,15 +132,15 @@ def test_doctor_flags_a_model_a_reinstall_would_drop(monkeypatch):
 
     out = _capture_echo(monkeypatch)
     monkeypatch.setattr(
-        cli, "_config_or_error", lambda: (_fake_config({"en": "en_model"}), None)
+        health, "_config_or_error", lambda: (_fake_config({"en": "en_model"}), None)
     )
-    monkeypatch.setattr(cli, "_missing_proxy_deps", lambda: [])
-    monkeypatch.setattr(cli, "_model_installed", lambda model: True)
-    monkeypatch.setattr(cli, "_model_problem", lambda model: None)
+    monkeypatch.setattr(health, "_missing_proxy_deps", lambda: [])
+    monkeypatch.setattr(health, "_model_installed", lambda model: True)
+    monkeypatch.setattr(health, "_model_problem", lambda model: None)
     monkeypatch.setattr(models, "in_environment_only", lambda model: True)
-    monkeypatch.setattr(cli, "_daemon_status", lambda config: "not running")
+    monkeypatch.setattr(health, "_daemon_status", lambda config: "not running")
 
-    cli.doctor()  # no typer.Exit: it works today
+    health.doctor()  # no typer.Exit: it works today
 
     rendered = unstyle("\n".join(text for text, _ in out))
     assert "✗" not in rendered and "Everything is ready." in rendered
@@ -148,15 +150,15 @@ def test_doctor_flags_a_model_a_reinstall_would_drop(monkeypatch):
 def test_doctor_fails_when_gateway_deps_are_gone(monkeypatch):
     out = _capture_echo(monkeypatch)
     monkeypatch.setattr(
-        cli, "_config_or_error", lambda: (_fake_config({"en": "en_model"}), None)
+        health, "_config_or_error", lambda: (_fake_config({"en": "en_model"}), None)
     )
-    monkeypatch.setattr(cli, "_missing_proxy_deps", lambda: ["uvicorn"])
-    monkeypatch.setattr(cli, "_model_installed", lambda model: True)
-    monkeypatch.setattr(cli, "_model_problem", lambda model: None)
-    monkeypatch.setattr(cli, "_daemon_status", lambda config: "not running")
+    monkeypatch.setattr(health, "_missing_proxy_deps", lambda: ["uvicorn"])
+    monkeypatch.setattr(health, "_model_installed", lambda model: True)
+    monkeypatch.setattr(health, "_model_problem", lambda model: None)
+    monkeypatch.setattr(health, "_daemon_status", lambda config: "not running")
 
-    with pytest.raises(cli.typer.Exit):
-        cli.doctor()
+    with pytest.raises(typer.Exit):
+        health.doctor()
 
     assert "✗ Gateway: missing uvicorn" in unstyle("\n".join(t for t, _ in out))
 
@@ -166,16 +168,16 @@ def test_doctor_fails_when_a_model_imports_but_does_not_load(monkeypatch):
 
     out = _capture_echo(monkeypatch)
     monkeypatch.setattr(
-        cli, "_config_or_error", lambda: (_fake_config({"en": "en_model"}), None)
+        health, "_config_or_error", lambda: (_fake_config({"en": "en_model"}), None)
     )
-    monkeypatch.setattr(cli, "_missing_proxy_deps", lambda: [])
-    monkeypatch.setattr(cli, "_model_installed", lambda model: True)
+    monkeypatch.setattr(health, "_missing_proxy_deps", lambda: [])
+    monkeypatch.setattr(health, "_model_installed", lambda model: True)
     monkeypatch.setattr(models, "in_environment_only", lambda model: False)
-    monkeypatch.setattr(cli, "_model_problem", lambda model: "spaCy 3.8 cannot load models")
-    monkeypatch.setattr(cli, "_daemon_status", lambda config: "not running")
+    monkeypatch.setattr(health, "_model_problem", lambda model: "spaCy 3.8 cannot load models")
+    monkeypatch.setattr(health, "_daemon_status", lambda config: "not running")
 
-    with pytest.raises(cli.typer.Exit):
-        cli.doctor()
+    with pytest.raises(typer.Exit):
+        health.doctor()
 
     rendered = unstyle("\n".join(t for t, _ in out))
     assert "✗ en_model: spaCy 3.8 cannot load models" in rendered
@@ -309,7 +311,7 @@ def _maps(tmp_path, monkeypatch, **mappings):
     token_key._master_key.cache_clear()
     home = tmp_path / "maps"
     home.mkdir()
-    monkeypatch.setattr(cli, "_maps_home", lambda: home)
+    monkeypatch.setattr(text, "_maps_home", lambda: home)
     for name, (mapping, key) in mappings.items():
         mapping.save(home / f"{name}.pii-map.json", encrypt_key=key)
     return home
@@ -363,32 +365,32 @@ def test_doctor_names_a_stand_in_model(monkeypatch):
 
     out = _capture_echo(monkeypatch)
     monkeypatch.setattr(
-        cli, "_config_or_error", lambda: (_fake_config({"en": "en_core_web_md"}), None)
+        health, "_config_or_error", lambda: (_fake_config({"en": "en_core_web_md"}), None)
     )
-    monkeypatch.setattr(cli, "_missing_proxy_deps", lambda: [])
-    monkeypatch.setattr(cli, "_model_installed", lambda model: True)
-    monkeypatch.setattr(cli, "_model_problem", lambda model: None)
+    monkeypatch.setattr(health, "_missing_proxy_deps", lambda: [])
+    monkeypatch.setattr(health, "_model_installed", lambda model: True)
+    monkeypatch.setattr(health, "_model_problem", lambda model: None)
     monkeypatch.setattr(models, "in_environment_only", lambda model: False)
     monkeypatch.setattr(models, "substitute", lambda model: "en_core_web_lg")
-    monkeypatch.setattr(cli, "_daemon_status", lambda config: "not running")
+    monkeypatch.setattr(health, "_daemon_status", lambda config: "not running")
 
-    cli.doctor()
+    health.doctor()
 
     rendered = unstyle("\n".join(t for t, _ in out))
     assert "· en_core_web_md: stand-in en_core_web_lg is used" in rendered
 
 
 def test_report_lines_colour_the_mark_and_flag_problems():
-    ok = cli._line("ok", "Model load", "ok")
+    ok = common._line("ok", "Model load", "ok")
     assert unstyle(ok) == "  ✓ Model load" and "\x1b[32m" in ok  # green, "ok" detail dropped
-    fail = cli._line("fail", "Gateway", "missing uvicorn")
+    fail = common._line("fail", "Gateway", "missing uvicorn")
     assert unstyle(fail) == "  ✗ Gateway: missing uvicorn" and "\x1b[31m" in fail
-    assert unstyle(cli._line("info", "Python 3.13", "(/usr/bin/python)", indent=0)) == (
+    assert unstyle(common._line("info", "Python 3.13", "(/usr/bin/python)", indent=0)) == (
         "· Python 3.13  (/usr/bin/python)")
-    assert "\x1b[2m" in cli._line("absent", "Not hooked", "GitHub Copilot")  # dimmed
+    assert "\x1b[2m" in common._line("absent", "Not hooked", "GitHub Copilot")  # dimmed
     # The mark stays bold: no "normal intensity" reset after it.
-    assert "\x1b[22m" not in cli._line("ok", "Settings", "/x")
-    assert unstyle(cli._headline("ready", "Everything is ready.")) == "✨ Everything is ready."
+    assert "\x1b[22m" not in common._line("ok", "Settings", "/x")
+    assert unstyle(common._headline("ready", "Everything is ready.")) == "✨ Everything is ready."
 
 
 def test_scrub_names_the_parts_of_a_word_file_it_could_not_check(tmp_path, monkeypatch):
@@ -533,15 +535,15 @@ def test_detect_exits_0_when_nothing_is_found(tmp_path, monkeypatch, extra, outp
 def _doctor(monkeypatch) -> tuple[int, str]:
     """(exit code, report) of `doctor` with the models and the gateway in place."""
     out = _capture_echo(monkeypatch)
-    monkeypatch.setattr(cli, "_config_or_error", lambda: (_fake_config({"en": "m"}), None))
-    monkeypatch.setattr(cli, "_missing_proxy_deps", lambda: [])
-    monkeypatch.setattr(cli, "_model_installed", lambda model: True)
-    monkeypatch.setattr(cli, "_model_problem", lambda model: None)
-    monkeypatch.setattr(cli, "_daemon_status", lambda config: "not running")
+    monkeypatch.setattr(health, "_config_or_error", lambda: (_fake_config({"en": "m"}), None))
+    monkeypatch.setattr(health, "_missing_proxy_deps", lambda: [])
+    monkeypatch.setattr(health, "_model_installed", lambda model: True)
+    monkeypatch.setattr(health, "_model_problem", lambda model: None)
+    monkeypatch.setattr(health, "_daemon_status", lambda config: "not running")
     code = 0
     try:
-        cli.doctor()
-    except cli.typer.Exit as exc:
+        health.doctor()
+    except typer.Exit as exc:
         code = exc.exit_code
     return code, unstyle("\n".join(t for t, _ in out))
 

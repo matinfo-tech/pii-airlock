@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `pii-airlock --help` lists the commands by group: working on a text (`scrub`, `restore`,
+  `detect`), setting up (`download-models`, `init`, `update`, `uninstall`, `install-hook`),
+  checking (`status`, `doctor`), the project (`off`, `on`, `trust`, `allow`, `deny`, `action`),
+  then `proxy`, `hook` and `daemon`. The commands themselves are unchanged.
 - `detect` exits with code 1 when it finds personal data (0 when it finds none), and shows one
   line per value `scrub` would replace: overlapping findings (`Marie-Claire` and
   `Marie-Claire Dubois-Martin`) are no longer listed twice. It refuses a Word file or a PDF,
