@@ -25,6 +25,10 @@
 {"id":"fr-nir-compact","lang":"fr","text":"Le NIR du patient est 185057800608491 dans le dossier.","pii":[["FR_NIR","185057800608491"]]}
 {"id":"fr-siret","lang":"fr","text":"L'entreprise est enregistrée sous le SIRET 732 829 320 00074 à Lyon.","pii":[["FR_SIRET","732 829 320 00074"],["LOCATION","Lyon"]]}
 {"id":"fr-siren","lang":"fr","text":"Facture émise par la société, SIREN : 732829320, TVA incluse.","pii":[["FR_SIREN","732829320"]]}
+{"id": "fr-vat", "lang": "fr", "text": "Facture : TVA intracommunautaire FR11123456782, à régler sous 30 jours.", "pii": [["FR_VAT_CODE", "FR11123456782"]]}
+{"id": "fr-passport", "lang": "fr", "text": "Copie du passeport n° 12AB34567 jointe au dossier.", "pii": [["FR_PASSPORT", "12AB34567"]]}
+{"id": "fr-it-fiscal-code", "lang": "fr", "text": "Le client italien a donné son codice fiscale RSSMRA85T10A562S hier.", "pii": [["IT_FISCAL_CODE", "RSSMRA85T10A562S"]]}
+{"id": "en-ids-near-miss", "lang": "en", "text": "Batch RSSMRA85T10A562T failed; vendor ref FR41303265045; order 12AB34567 shipped.", "pii": []}
 {"id":"fr-ch-ahv","lang":"fr","text":"Numéro AVS de l'employé : 756.9217.0769.85, à saisir dans le formulaire.","pii":[["CH_AHV","756.9217.0769.85"]]}
 {"id":"fr-ch-phone","lang":"fr","text":"Appelez Claire Favre au 079 123 45 67 pour confirmer le rendez-vous à Genève.","pii":[["PERSON","Claire Favre"],["PHONE_NUMBER","079 123 45 67"],["LOCATION","Genève"]]}
 {"id":"fr-ch-iban","lang":"fr","text":"Paiement sur le compte CH93 0076 2011 6238 5295 7 au nom de la fondation.","pii":[["IBAN_CODE","CH93 0076 2011 6238 5295 7"]]}

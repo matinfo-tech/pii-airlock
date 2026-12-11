@@ -403,6 +403,14 @@ def test_an_nhs_number_is_not_also_reported_as_a_phone(monkeypatch):
     assert [d.entity_type for d in engine.detect(text)] == ["UK_NHS"]
 
 
+
+def test_a_french_vat_number_is_not_also_reported_as_a_phone(monkeypatch):
+    text = "TVA FR 40 303 265 045"
+    engine = ScrubEngine()
+    monkeypatch.setattr(engine, "_model_findings", lambda t, lang: ())
+    assert [d.entity_type for d in engine.detect(text)] == ["FR_VAT_CODE"]
+
+
 @pytest.mark.parametrize(("text", "span", "expected"), [
     ("run pii-airlock:setup", (0, 15), []),                  # lowercase leftover: dropped
     ("/pii-airlock:setup", (0, 12), []),                     # punctuation only: dropped

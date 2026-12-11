@@ -58,6 +58,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   item per line) was taken for binary data and sent without cleaning. Only one block that
   decodes as base64 now counts as binary; base64 that decodes to text is decoded, cleaned and
   re-encoded.
+- An Italian codice fiscale was found only when Italian was a configured language, and French
+  VAT and passport numbers were never found: `RSSMRA85T10A562S` and `FR40303265045` left the
+  machine in clear. They are now checked in any language, by their check letter or key; a
+  passport number needs the word `passeport` or `passport` before it.
 - The gateway forwarded the body of a GET, HEAD or DELETE request without scrubbing it, so a
   client that sent a prompt with one of these methods sent it in clear. A body is now scrubbed,
   or refused, whatever the method.
