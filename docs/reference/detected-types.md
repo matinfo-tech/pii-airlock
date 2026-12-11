@@ -14,7 +14,7 @@ checked recognizers. Use these type names with [`pii-airlock action`](/customize
 | `IBAN_CODE` | Bank account numbers |
 | `IP_ADDRESS` | `192.168.1.10` (not `127.0.0.1`, `0.0.0.0`, link-local or a version number such as `v1.2.3.4`) |
 | `LOCATION` | Cities, addresses |
-| `SECRET` | API keys, tokens, private keys, `password=…` values, a generated value under a key such as `AWS_SECRET_ACCESS_KEY` |
+| `SECRET` | API keys, tokens, private keys, `Authorization` headers, passwords (`DB_PASSWORD=…`, `password: …`, in a URL), a generated value under a key such as `AWS_SECRET_ACCESS_KEY` |
 
 ## Extra recognizers that work in any language
 
@@ -31,7 +31,7 @@ These check the number's built-in check digit, so a random number does not trigg
 | `ES_NIF`, `ES_NIE` | Spanish DNI/NIF `12345678Z` and foreigner NIE `X1234567L` (with or without `.`/`-`) | mod-23 check letter |
 | `UK_NHS` | UK NHS number `943 476 5919` (needs a keyword such as `NHS number` or `nhs_number`) | mod-11 check digit |
 | `PHONE_NUMBER` | International `+CC …` in any language, plus FR, CH, DE and IT national formats such as `06 12 34 56 78`, `079 123 45 67`, `030 12345678`, `333 1234567` | format |
-| `SECRET` | Keys for AWS, GitHub, Slack, OpenAI, Anthropic, Google and Stripe, JWTs, private keys, passwords in URLs, `password=…` values, and a value that looks generated (16+ characters mixing upper case, lower case and digits, or long hex) under a key containing `secret`, `token`, `password`, `credential`, `api_key`, `access_key` or `private_key` | format |
+| `SECRET` | Keys and tokens for AWS, GitHub, GitLab, Slack (tokens and webhook URLs), OpenAI, Anthropic, Google, Stripe (keys and webhook secrets), npm, PyPI and Twilio; JWTs; private keys (PEM, OpenSSH, PGP); the value of an `Authorization` header (`Basic`, `Bearer`, `Token`) and a `Bearer` token anywhere; passwords in URLs, even with `@` or `/` in them. Under a key whose last word is `password`, `pass`, `pwd` or `secret` (`DB_PASSWORD=`, `password:`, `--db-password=`, `"password": "…"`), any value of 4+ characters, except code (`password: str`, `password=password`, a call, a variable) and masks (`****`). Under a key containing `token`, `credential`, `api_key`, `access_key`, `account_key` or `private_key`, a value that looks generated (16+ characters mixing upper case, lower case and digits, base64 or long hex) | format |
 
 ## Developer content
 

@@ -164,24 +164,37 @@ RULES: tuple[Rule, ...] = (
     Rule("ES_NIE", _rx(r"(?<![\w.\-])[XYZxyz][ \-]?\d{7}[ \-]?[A-Za-z](?![\w])"),
          score=0.9, validate=_valid_dni),
     # --- secrets -----------------------------------------------------------
-    Rule("SECRET", _rx(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?"
-                       r"-----END [A-Z ]*PRIVATE KEY-----"), score=1.0),
+    Rule("SECRET", _rx(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?"
+                       r"-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"), score=1.0),
     Rule("SECRET", _rx(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), score=1.0),
     Rule("SECRET", _rx(r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{40,})"), score=1.0),
-    Rule("SECRET", _rx(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"), score=1.0),
+    Rule("SECRET", _rx(r"\b(?:xox[abprs]-[A-Za-z0-9-]{10,}|xapp-\d-[A-Za-z0-9-]{10,})"),
+         score=1.0),
+    # Stripe webhook, npm, GitLab and PyPI tokens; a Twilio API key; a Slack webhook path.
+    Rule("SECRET", _rx(r"\b(?:whsec_[A-Za-z0-9+/=]{24,}|npm_[A-Za-z0-9]{36,}|glpat-[\w-]{20,}"
+                       r"|pypi-AgE[\w-]{30,})"), score=1.0),
+    Rule("SECRET", _rx(r"\bSK[0-9a-f]{32}\b"), score=0.95),
+    Rule("SECRET", _rx(r"\bhooks\.slack\.com/(?:services|workflows|triggers)/([\w/-]{20,})"),
+         score=1.0, group=1),
     Rule("SECRET", _rx(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_\-]{20,}"), score=1.0),
     Rule("SECRET", _rx(r"\bAIza[0-9A-Za-z_\-]{35}\b"), score=1.0),
     Rule("SECRET", _rx(r"\b[rs]k_(?:live|test)_[A-Za-z0-9]{20,}"), score=1.0),
     Rule("SECRET", _rx(r"\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}"), score=0.95),
-    # Password in a URL: scheme://user:PASSWORD@host
-    Rule("SECRET", _rx(r"[a-z][a-z0-9+.\-]*://[^/\s:@]+:([^/\s@]{3,})@", re.I),
-         score=0.95, group=1, validate=lambda v: not _variable_reference(v)),
-    # key = value assignments: report the value only.
-    Rule("SECRET",
-         _rx(r"\b(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token"
-             r"|client[_-]?secret)\b[\"']?\s*[:=]\s*[\"']?([^\s\"'`,;]{8,})", re.I),
-         score=0.9, group=1, validate=lambda v: not _variable_reference(v)),
+    # Password in a URL: scheme://user:PASSWORD@host. It may hold "@" or "/": it runs to
+    # the last "@" before the host. "host:8080/npm/@scope/pkg@1.2" is a port and a path.
+    Rule("SECRET", _rx(r"[a-z][a-z0-9+.\-]*://[^/\s:@]+:(\S{3,})@[\w.-]+(?::\d+)?"
+                       r"(?=[/\s?#\"'`]|$)", re.I),
+         score=0.95, group=1,
+         validate=lambda v: not _variable_reference(v) and not _PORT_PATH.match(v)),
+    # The value of an Authorization header, whatever the scheme; a bearer token in a log.
+    Rule("SECRET", _rx(r"\b(?:Proxy-)?Authorization[\"']?[ \t]*[:=][ \t]*[\"']?"
+                       r"(?:(?:Basic|Bearer|Token|Bot)[ \t]+)?([\w.~+/=-]{8,})", re.I),
+         score=0.95, group=1),
+    Rule("SECRET", _rx(r"\bBearer[ \t]+([\w.~+/=-]{20,})"), score=0.9, group=1,
+         validate=lambda v: any(c.isdigit() for c in v)),
 )
+
+_PORT_PATH = re.compile(r"\d{1,5}(?:/|$)")
 
 
 # "${DB_PASSWORD}" or "$DB_PASSWORD" in a config or .env template names a variable, it holds
@@ -285,31 +298,96 @@ def _name_patterns(parts: list[str]) -> list[re.Pattern]:
             for body in (as_written, last_first)]
 
 
-# --- a generated secret under a key that says so --------------------------------
-# "AWS_SECRET_ACCESS_KEY=Zt8vKq2...", "stripeApiKey: sk...": the key word sits inside a
-# longer name, so the exact-key rule above does not see it. Only a value that looks
-# generated counts, so "secretName: db-credentials" stays readable.
+# --- a secret under a key that says so ------------------------------------------
+# "DB_PASSWORD=hunter22", "password: s3cr3t!", "AWS_SECRET_ACCESS_KEY=Zt8v...": the key
+# says what the value is. A password is chosen by a person, so any value counts. Under
+# other secret keys ("stripeApiKey", "secretName") only a value that looks generated
+# counts, so "secretName: db-credentials" stays readable.
 
 _ASSIGNMENT = re.compile(
-    r"(?<![\w.-])([A-Za-z][\w.-]{0,63})[\"']?[ \t]*[:=][ \t]*[\"']?([^\s\"'`,;]{16,})")
+    r"(?<![\w.])([A-Za-z][\w.-]{0,63})[\"']?([ \t]*)([:=])[ \t]*([\"']?)([^\s\"'`,;&]+)")
+_VALUE_END = re.compile(r"[\s\"'`,;]")
+#: a value up to this long is searched for key=value pairs of its own ("args: --password=x");
+#: a longer one only after a "?" (a query string), so a long line stays linear
+_RESCAN = 256
 _SECRET_KEY = re.compile(
-    r"pass(?:word|wd)|secret|token|credential|private[_.-]?key|access[_.-]?key|api[_.-]?key",
+    r"pass(?:word|wd)|secret|token|credential|private[_.-]?key|access[_.-]?key|api[_.-]?key"
+    r"|account[_.-]?key|(?:^|[_.-])sig$",
     re.IGNORECASE)
 _HEX = re.compile(r"[0-9a-f]{32,}|[0-9A-F]{32,}")
+_KEY_WORDS = re.compile(r"[_.-]|(?<=[a-z0-9])(?=[A-Z])")
+_PASSWORD_WORDS = frozenset({"password", "passwd", "pwd", "pass", "passphrase", "secret"})
+# Not a password: a call, an index, a placeholder or a type ("<your password>", "str"),
+# an attribute ("request.form"), a mask.
+_CODE = re.compile(r"[()\[\]{}<>]|^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$")
+_NOT_VALUES = frozenset("""
+    any bool boolean false hidden int none nil null object optional required str string
+    text true undefined
+""".split())
 
 
 def _generated(value: str) -> bool:
-    if "/" in value or _variable_reference(value):
+    if _variable_reference(value) or _path(value):
         return False
     mixed = (any(c.islower() for c in value) and any(c.isupper() for c in value)
              and any(c.isdigit() for c in value))
     return mixed or _HEX.fullmatch(value) is not None
 
 
+def _path(value: str) -> bool:
+    """A path ("projects/demo/secrets/Abc123", "/var/run/x"), not base64 ("wJalr/K7MDENG/bPx")."""
+    return "/" in value and (value.startswith(("/", "~", ".")) or any(
+        part.isalpha() and part.islower() for part in value.split("/")))
+
+
+def _password(text: str, m: re.Match, key: str, word: str, value: str) -> bool:
+    if len(value) < 4 or _variable_reference(value):
+        return False
+    if value.startswith("${"):  # a variable with a default: "${DB_PASSWORD:-hunter2}"
+        return True
+    if (_CODE.search(value) or value.lower() in _NOT_VALUES
+            or value.lower() in (key.lower(), word) or not value.strip("*xX.")):
+        return False
+    before = text[text.rfind("\n", 0, m.start()) + 1:m.start(1)].rstrip(" \t\"'")
+    if before[-1:] in ("{", "(", ","):  # an argument or a JSON field: a literal is quoted
+        return bool(m.group(4))
+    if before and before != "-" and not before.endswith(("--", ";", "&", "?")):
+        # Inside a sentence: a glued assignment ("set password=Tr0ub4dor&3"), or a value
+        # that is not a plain word ("password: Xk9#mP2v", not "The secret: keep it simple").
+        glued = m.group(3) == "=" and not m.group(2) and m.start(4) == m.end(3)
+        return glued or not value.isalpha()
+    if m.group(3) == "=" and m.group(2):  # "password = x": code, unless x is quoted
+        return bool(m.group(4)) or not value.replace("_", "").isalpha()
+    return not text[m.end():].lstrip(" \t").startswith("=")  # "password: Secret = ..." is a type
+
+
 def secret_assignments(text: str) -> list[Finding]:
-    """SECRET for a generated-looking value assigned to a key naming a secret."""
-    return [("SECRET", m.start(2), m.end(2), 0.85) for m in _ASSIGNMENT.finditer(text)
-            if _SECRET_KEY.search(m.group(1)) and _generated(m.group(2))]
+    """SECRET for a value assigned to a key naming a secret: any password, or a
+    generated-looking value under another secret key."""
+    out: list[Finding] = []
+    pos = 0
+    while m := _ASSIGNMENT.search(text, pos):
+        key, start, end = m.group(1), m.start(5), m.end(5)
+        if text.startswith("&", end) and text[m.start(1) - 1:m.start(1)] not in ("?", "&"):
+            # "&" ends a query parameter, elsewhere it is part of the value: "Tr0ub4dor&3"
+            stop = _VALUE_END.search(text, end)
+            end = stop.start() if stop else len(text)
+        value = text[start:end]
+        word = _KEY_WORDS.split(key)[-1].lower()
+        if word in _PASSWORD_WORDS:
+            found, score = _password(text, m, key, word, value), 0.9
+        else:
+            found = len(value) >= 16 and bool(_SECRET_KEY.search(key)) and _generated(value)
+            score = 0.85
+        if found:
+            out.append(("SECRET", start, end, score))
+            pos = end
+        elif len(value) <= _RESCAN:
+            pos = start
+        else:
+            query = value.find("?")
+            pos = start + query + 1 if query >= 0 else end
+    return out
 
 
 def detect_fallback(text: str) -> list[Finding]:

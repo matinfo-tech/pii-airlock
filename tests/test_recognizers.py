@@ -216,3 +216,88 @@ def test_ip_addresses_that_identify_no_one_are_dropped(text, ip, flagged):
 
     start = text.index(ip)
     assert _not_a_host(text, start, start + len(ip)) is not flagged
+
+
+# Built at run time: written out whole, these fakes have the exact shape of real keys,
+# and secret scanners (GitHub push protection) refuse the commit.
+_SLACK_PATH = "T0000FAKE/B0000FAKE/" + "abcdefghijkl" * 2
+_TWILIO_KEY = "SK" + "0123456789abcdef" * 2
+
+
+@pytest.mark.parametrize("text, value", [
+    ("aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+     "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"),               # base64 with "/"
+    ("DB_PASSWORD=hunter22", "hunter22"),                     # a short password
+    ("  password: s3cr3t!", "s3cr3t!"),
+    ("SMTP_PASS=Tr0ub4dor", "Tr0ub4dor"),
+    ("docker run -e DB_PASSWORD=hunter22 img", "hunter22"),
+    ("mysql --password=Zq8wert -u root", "Zq8wert"),
+    ('{"user": "app", "password": "hunter22"}', "hunter22"),
+    ("Server=db;User Id=app;Password=Tr0ub4dor;", "Tr0ub4dor"),
+    ("mets password: Xk9#mP2vLq8z pour la base", "Xk9#mP2vLq8z"),
+    ("Authorization: Basic dXNlcjpwYXNzd29yZA==", "dXNlcjpwYXNzd29yZA=="),
+    ('curl -H "Authorization: Bearer 9f8e7d6c5b4a39281706f5e4d3c2b1a0"',
+     "9f8e7d6c5b4a39281706f5e4d3c2b1a0"),
+    ("token=Bearer 9f8e7d6c5b4a39281706f5e4d3c2b1a0 in the log",
+     "9f8e7d6c5b4a39281706f5e4d3c2b1a0"),
+    ("https://hooks.slack.com/services/" + _SLACK_PATH, _SLACK_PATH),
+    ("postgres://app:p@ss/w0rd@db.internal:5432/app", "p@ss/w0rd"),
+    ("xapp-1-A0FAKE0001-1234567890123-abcdef0123456789",
+     "xapp-1-A0FAKE0001-1234567890123-abcdef0123456789"),
+    ("whsec_abcdefghijklmnopqrstuvwxyz012345", "whsec_abcdefghijklmnopqrstuvwxyz012345"),
+    ("_authToken=npm_abcdefghijklmnopqrstuvwxyz0123456789",
+     "npm_abcdefghijklmnopqrstuvwxyz0123456789"),
+    ("token pypi-AgEIcHlwaS5vcmcCJGFiY2RlZmFrZWZha2VmYWtlZmFrZQ",
+     "pypi-AgEIcHlwaS5vcmcCJGFiY2RlZmFrZWZha2VmYWtlZmFrZQ"),
+    ("glpat-abcdefghij0123456789", "glpat-abcdefghij0123456789"),
+    ("AccountName=fakeacct;AccountKey=Zm9vYmFyZmFrZWtleS9mYWtla2V5K2Zha2VrZXk=;Endpoint",
+     "Zm9vYmFyZmFrZWtleS9mYWtla2V5K2Zha2VrZXk="),
+    ("https://a.blob.core.windows.net/c?sv=2022-11-02&sp=r&sig=Zm9vYmFy%2FZmFrZSUyQnNpZw%3D",
+     "Zm9vYmFy%2FZmFrZSUyQnNpZw%3D"),
+    ("TWILIO_API_KEY " + _TWILIO_KEY, _TWILIO_KEY),
+])
+def test_common_secret_shapes_are_detected(text, value):
+    assert ("SECRET", value) in _found(text)
+
+
+def test_a_pgp_private_key_block():
+    key = "-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBF0fake\n-----END PGP PRIVATE KEY BLOCK-----"
+    assert ("SECRET", key) in _found(f"backup:\n{key}\n")
+
+
+@pytest.mark.parametrize("text", [
+    "password: string",                              # a type
+    "password = request.form['password']",           # code
+    "password=password",
+    "self.password = password",
+    "def login(user, password=None):",
+    "connect(user=user, password=user_pw)",          # an argument: a literal is quoted
+    "password = user_input",                         # an assignment of a variable
+    "db_password: SecretStr = Field(...)",           # an annotation
+    "const pwd = getPwd();",
+    "password: ********",                            # a mask
+    "password: <your password>",
+    "password: true",
+    "The secret: keep it simple.",                   # prose
+    "pass: 3 tests passed",
+    "Use a Bearer token in the header.",
+    "Authorization: Bearer $TOKEN",
+    "https://cdn.example.com:8080/npm/@scope/pkg@1.2.3",  # a port and a path
+    "password_hash = bcrypt(password)",
+])
+def test_code_and_prose_around_secret_words_are_not_secrets(text):
+    assert not any(entity == "SECRET" for entity, _ in _found(text))
+
+
+_QUERY = "https://x.test/p?" + "&".join(f"k{i}=v{i}" for i in range(9000))
+
+
+@pytest.mark.parametrize("text", ["a=" * 50_000, "k:" * 50_000, _QUERY])
+def test_the_secret_scan_stays_linear_on_a_long_line(text):
+    import time
+
+    from pii_scrub.recognizers import secret_assignments
+
+    start = time.perf_counter()
+    secret_assignments(text)
+    assert time.perf_counter() - start < 1.0  # about 20 ms; a quadratic scan takes seconds
