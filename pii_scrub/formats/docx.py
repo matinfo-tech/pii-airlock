@@ -30,9 +30,9 @@ from __future__ import annotations
 import io
 import zipfile
 
+from ..content_types import DOCX as DOCX_TYPE
 from .base import Handler, MissingExtra, Scrubber, Tokenizer, Unreadable
 
-DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 #: an embedded Word file nested deeper than this is not opened
 _MAX_DEPTH = 3
 #: nor one that unpacks to more than this (a zip bomb)

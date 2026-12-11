@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Measured with the new `scripts/bench.py`.
 - The background helper (hook daemon) now starts when a Claude Code session starts, so the first
   prompt no longer waits about 2 seconds for the models to load.
+- Every command and hook call starts about 6 ms faster: the file readers, the built-in recognizers
+  and the `regex` module load only when they are used. With the helper running, a hook call on
+  2 KB of text takes about 139 ms instead of 144 (p95). The FAQ said hooks add about 60 ms; it
+  is about a tenth of a second, and the FAQ now says so.
 - The [detection quality](https://pii-airlock.matinfo.tech/reference/detection-quality) page
   gives the current numbers on the larger test sets, adds secrets and names the model misses,
   and lists the limits that remain.

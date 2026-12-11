@@ -20,9 +20,9 @@ import re
 from collections.abc import Iterator
 from functools import cached_property
 
+from ..content_types import PDF as PDF_TYPE
 from .base import Handler, MissingExtra, Scrubber, Tokenizer, Unreadable
 
-PDF_TYPE = "application/pdf"
 # pdfminer writes a glyph it cannot map to a character as (cid:N)
 _CID = re.compile(r"\(cid:\d+\)")
 _WORD = re.compile(r"\w")

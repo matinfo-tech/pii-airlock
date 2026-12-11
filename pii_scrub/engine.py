@@ -16,13 +16,15 @@ from collections import Counter, OrderedDict
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
-from typing import TypeVar
+from typing import TYPE_CHECKING, TypeVar
 
 from . import langguess, nfc, patterns, structure, tables
 from . import models as model_store
 from .config import Config, load_config
 from .mapping import Mapping
-from .recognizers import Finding, detect_builtin, detect_fallback
+
+if TYPE_CHECKING:
+    from .recognizers import Finding
 
 T = TypeVar("T")
 
@@ -250,6 +252,9 @@ class ScrubEngine:
         results are unioned: mixed EN/FR text is common and a single-language
         pass silently misses names in the other language.
         """
+        # Here, not at the top: a hook whose daemon detects for it never needs them.
+        from .recognizers import detect_builtin, detect_fallback
+
         findings: list[Finding] = []
         if self.regex_only:
             findings.extend(detect_fallback(text))

@@ -10,9 +10,10 @@ must not be able to break your checks).
 
 from __future__ import annotations
 
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
-import regex
+if TYPE_CHECKING:
+    import regex
 
 #: Seconds a pattern may take on one text.
 TIME_LIMIT = 1.0
@@ -27,6 +28,8 @@ class Pattern(NamedTuple):
 
 def compile_pattern(spec: Any, trusted: bool = True) -> Pattern:
     """A `custom_patterns` entry, checked: ValueError says what is wrong with it."""
+    import regex  # here: settings without a custom pattern, as in most hook calls, skip it
+
     if not isinstance(spec, dict):
         raise ValueError("must be {entity: ..., regex: ...}")
     entity = str(spec.get("entity") or "").strip().upper()

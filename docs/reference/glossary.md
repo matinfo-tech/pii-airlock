@@ -8,7 +8,7 @@ The words used across these docs, including the aliases you may meet in command 
 | **Hook** | | A checkpoint inside Claude Code or Copilot. It inspects a prompt or a tool call before it is sent and can block it or ask you. |
 | **Placeholder** | token | What replaces a real value in the text the AI sees, for example `<PERSON_482913>`. [Placeholders explained](/customize/placeholders). |
 | **Map** | mapping, mapping file | The file pairing each placeholder with the original value. It is what makes restoring possible, and it is sensitive. [Data handling](/reference/data-handling). |
-| **Helper** | daemon (the command is `pii-airlock daemon`) | The background process that keeps the detection models loaded so hook checks take ~60 ms. |
+| **Helper** | daemon (the command is `pii-airlock daemon`) | The background process that keeps the detection models loaded so hook checks take about a tenth of a second. |
 | **Type** | entity (settings use `entities`, `entity_actions`) | A category of personal data: `PERSON`, `EMAIL_ADDRESS`, `IBAN_CODE`… [What it detects](/reference/detected-types). |
 | **Base URL** | | The address a tool sends its AI requests to. Pointing it at the gateway is how the gateway intercepts traffic. |
 | **Project home** | `.pii-airlock/` | The folder `init` creates. Its presence switches the hooks on for that project. |

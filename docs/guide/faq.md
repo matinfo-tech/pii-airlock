@@ -14,7 +14,8 @@ No. You use your own accounts with your AI providers as before. The gateway pass
 
 ## Does it slow things down?
 
-Cleaning a message takes a few milliseconds to tens of milliseconds. Hooks add about 60 ms once their helper has started.
+Cleaning a message takes a few milliseconds to tens of milliseconds. Hooks add about a tenth of a second once their helper has started (90 ms for a short
+prompt, 140 ms for 2 KB of text, on a recent laptop).
 
 ## Will the AI still understand my text?
 
