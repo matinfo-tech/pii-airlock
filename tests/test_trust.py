@@ -1,11 +1,15 @@
 """Untrusted project config may only tighten protection."""
 
+import io
 import json
 
+import pytest
 from typer.testing import CliRunner
 
-from pii_scrub import cli, trust
+from pii_scrub import cli, config, trust
 from pii_scrub.config import load_config
+from pii_scrub.hooks import _common
+from pii_scrub.policy import PolicyError
 from pii_scrub.project import config_path, init_project
 
 DEFAULT_ALLOW = load_config(cwd="/nonexistent").allow_list  # bundled defaults
@@ -37,11 +41,50 @@ def test_untrusted_project_can_only_tighten(tmp_path):
     assert cfg.hook_decision == "deny"                      # tighter: applied
     assert cfg.passthrough_paths == [] and cfg.mapping_dir is None
     assert cfg.allow_list == DEFAULT_ALLOW and "PERSON" not in cfg.exclude_entities
-    assert cfg.deny_list == {"CLIENT": ["Phoenix"]} and len(cfg.custom_patterns) == 1
-    assert cfg.entity_actions == {"IBAN_CODE": "block", "EMAIL_ADDRESS": "redact"}
+    assert cfg.deny_list == {"CLIENT": ["Phoenix"]} and len(cfg.untrusted_patterns) == 1
+    # URL is allowed by default: tokenizing it is a raise.
+    assert cfg.entity_actions == {"IBAN_CODE": "block", "EMAIL_ADDRESS": "redact",
+                                  "URL": "tokenize"}
     assert {"hook_on_error", "prompt_decision", "passthrough_paths", "mapping_dir",
             "allow_list", "exclude_entities", "entity_actions.PERSON",
-            "entity_actions.URL"} <= set(cfg.ignored_project_keys)
+            } <= set(cfg.ignored_project_keys)
+
+
+def test_untrusted_actions_only_raise_the_users_own(tmp_path):
+    # Block, redact, tokenize, allow: a cloned repo may move an entity up, never down.
+    config.USER_FILE.write_text("entity_actions: {PERSON: block, IBAN_CODE: redact}\n")
+    repo = tmp_path / "repo"
+    init_project(repo)
+    config_path(repo).write_text(
+        "entity_actions: {PERSON: redact, IBAN_CODE: block, DATE_TIME: tokenize}\n")
+    cfg = load_config(cwd=repo)
+    assert cfg.entity_actions == {"PERSON": "block", "IBAN_CODE": "block", "DATE_TIME": "tokenize"}
+    assert cfg.ignored_project_keys == ["entity_actions.PERSON"]
+
+
+def test_a_cloned_pattern_that_does_not_compile_no_longer_opens_the_hooks(
+        tmp_path, monkeypatch, capsys):
+    # It failed only at detection, on every text, and `hook_on_error: open` let each one
+    # through unchecked. It now fails the settings check, which the hooks treat as closed.
+    config.USER_FILE.write_text("hook_on_error: open\nhook_daemon: off\nhook_fallback: regex\n")
+    repo = tmp_path / "repo"
+    init_project(repo)
+    config_path(repo).write_text(
+        "custom_patterns: [{entity: CT, regex: 'CT-\\d+'}, {entity: BAD, regex: '('}]\n")
+    event = {"tool_name": "Bash", "cwd": str(repo), "tool_input": {"command": "mail jean@acme.fr"}}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(event)))
+    _common.run_pre_tool_use()
+    out = capsys.readouterr().out
+    assert out, "the hook let the command through unchecked"
+    assert json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "ask"
+    with pytest.raises(PolicyError, match=r"config\.yaml:1: custom_patterns\[1\]: `regex`"):
+        load_config(cwd=repo)
+
+
+def test_your_own_pattern_that_does_not_compile_is_reported_where_it_is():
+    config.USER_FILE.write_text("languages: [en]\ncustom_patterns: [{entity: CT, regex: '('}]\n")
+    with pytest.raises(PolicyError, match=r"user-config\.yaml:2: custom_patterns\[0\]: "):
+        load_config(cwd="/nonexistent")
 
 
 def test_trusting_applies_everything_and_a_change_untrusts(tmp_path):

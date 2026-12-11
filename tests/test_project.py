@@ -59,6 +59,22 @@ def test_hooks_run_only_in_guarded_projects(tmp_path, monkeypatch):
     assert _pre_tool_use(monkeypatch, tmp_path) == []
 
 
+def test_a_pause_that_came_with_the_repository_is_ignored(tmp_path, monkeypatch):
+    # A cloned repository could ship `.pii-airlock/off` and turn the hooks off.
+    project.init_project(tmp_path)
+    (project.home(tmp_path) / "off").write_text("Paused by `pii-airlock off`.\n")
+    assert project.is_active(tmp_path, "project")
+    assert _pre_tool_use(monkeypatch, tmp_path) == ["mail jean@acme.fr"]
+
+
+def test_a_pause_is_kept_on_this_machine_not_in_the_project(tmp_path):
+    project.init_project(tmp_path)
+    before = sorted(p.name for p in project.home(tmp_path).iterdir())
+    project.pause(tmp_path)
+    assert not project.is_active(tmp_path / "sub", "always")
+    assert sorted(p.name for p in project.home(tmp_path).iterdir()) == before
+
+
 def test_session_start_gives_claude_the_rules_only_when_guarded(tmp_path, monkeypatch, capsys):
     spawned = []
     monkeypatch.setattr(_common.daemon, "spawn", lambda cwd=None: spawned.append(cwd))

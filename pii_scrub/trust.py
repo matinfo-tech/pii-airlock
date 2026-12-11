@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 from .mapping_store import default_state_dir
@@ -71,6 +72,8 @@ def trust(project: str | Path) -> None:
     os.replace(tmp, store)
 
 
+# What an action lets through, least first.
+_STRICTNESS = {"allow": 0, "tokenize": 1, "redact": 2, "block": 3}
 _TIGHTER = {
     "hook_decision": {"deny"},
     "prompt_decision": {"block"},
@@ -80,11 +83,18 @@ _TIGHTER = {
 }
 
 
-def tighten_only(data: dict) -> tuple[dict, list[str]]:
+def tighten_only(data: dict, action_for: Callable[[str], str] | None = None,
+                 ) -> tuple[dict, list[str]]:
     """The part of untrusted project config that cannot let more through.
 
-    Returns (safe_data, names_of_ignored_keys).
+    An entity's action may only go up from `action_for(entity)`, what applies without
+    the project (tokenize when not given): a project must not turn your `block` into
+    `redact`. Returns (safe_data, names_of_ignored_keys).
     """
+    def raised(entity: str, action: str) -> bool:
+        now = action_for(str(entity).strip().upper()) if action_for else "tokenize"
+        return _STRICTNESS.get(str(action).strip().lower(), -1) > _STRICTNESS[now]
+
     safe: dict = {}
     ignored: list[str] = []
     for key, value in data.items():
@@ -96,7 +106,7 @@ def tighten_only(data: dict) -> tuple[dict, list[str]]:
             else:
                 ignored.append(key)
         elif key == "entity_actions" and isinstance(value, dict):
-            keep = {e: a for e, a in value.items() if str(a).strip().lower() in ("block", "redact")}
+            keep = {e: a for e, a in value.items() if raised(e, a)}
             if keep:
                 safe[key] = keep
             ignored += [f"entity_actions.{e}" for e in value if e not in keep]

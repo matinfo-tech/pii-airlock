@@ -16,12 +16,14 @@ from __future__ import annotations
 
 import difflib
 import os
+import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from .patterns import compile_pattern
 from .policy import PolicyError, normalize_deny, read_policy
 from .project import config_path, find_project
 from .trust import is_trusted, tighten_only
@@ -96,6 +98,8 @@ class Config:
     entity_actions: dict[str, str] = field(default_factory=dict)
     # Project-config settings not applied because the project is not trusted.
     ignored_project_keys: list[str] = field(default_factory=list)
+    # Custom patterns of a project not trusted: skipped on a text they cannot finish.
+    untrusted_patterns: list[dict[str, Any]] = field(default_factory=list)
 
     def action_for(self, entity_type: str) -> str:
         """What to do with a detected entity: tokenize, redact, allow or block.
@@ -194,7 +198,7 @@ _FLAGS = ("builtin_recognizers", "code_aware", "mapping_encryption")
 _COUNTS = ("analysis_cache_size", "hook_max_file_bytes", "hook_daemon_idle_minutes")
 _TEXTS = ("gliner_model", "mapping_dir")
 # Set by load_config, never by a file.
-_INTERNAL = ("ignored_project_keys",)
+_INTERNAL = ("ignored_project_keys", "untrusted_patterns")
 
 
 def check_settings(data: dict[str, Any], source: Path | None = None) -> dict[str, Any]:
@@ -254,8 +258,13 @@ def _checked(source: Path | None, key: str, value: Any) -> Any:
             raise _wrong(source, key, f"must be text, not {value!r}.")
         return value
     if key == "custom_patterns":
-        if not isinstance(value, list) or not all(isinstance(v, dict) for v in value):
+        if not isinstance(value, list):
             raise _wrong(source, key, "must be a list of {entity: ..., regex: ...} entries.")
+        for i, spec in enumerate(value):
+            try:
+                compile_pattern(spec)
+            except ValueError as exc:
+                raise _wrong(source, f"{key}[{i}]", f"{exc}.") from None
         return value
     if key in ("entity_actions", "deny_list"):
         normalize = normalize_actions if key == "entity_actions" else normalize_deny
@@ -274,7 +283,8 @@ def _score(source: Path | None, key: str, value: Any) -> float:
 
 
 def _wrong(source: Path | None, key: str, problem: str) -> PolicyError:
-    where = f"{source}:{_line_of(source, key.split('.')[0])}: " if source else ""
+    top = re.split(r"[.\[]", key)[0]  # "entity_actions.PERSON", "custom_patterns[1]"
+    where = f"{source}:{_line_of(source, top)}: " if source else ""
     return PolicyError(f"{where}{key}: {problem}")
 
 
@@ -308,8 +318,10 @@ def load_config(
     if project is not None and is_trusted(project):
         cfg = cfg.merged_with(_read_settings(config_path(project)))
     elif project is not None:
-        safe, dropped = tighten_only(_read_settings(config_path(project)))
-        cfg = replace(cfg.merged_with(safe), ignored_project_keys=sorted(set(dropped)))
+        safe, dropped = tighten_only(_read_settings(config_path(project)), cfg.action_for)
+        untrusted = safe.pop("custom_patterns", [])
+        cfg = replace(cfg.merged_with(safe), ignored_project_keys=sorted(set(dropped)),
+                      untrusted_patterns=untrusted)
     if overrides:
         cfg = cfg.merged_with(overrides)
     return cfg

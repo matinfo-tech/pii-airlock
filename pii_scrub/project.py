@@ -4,26 +4,27 @@
       config.yaml   project policy (allow/deny lists, actions, patterns): committed
       .gitignore    keeps everything else out of git
       maps/         mapping files from `scrub` (real PII, encrypted, local only)
-      off           present = paused on this machine (`pii-airlock off`)
 
 Like CodeGraph's ``.codegraph/``, the folder is also the switch: the hooks run
 only in a directory at or below a project home (unless ``activation: always``),
 so they can be installed once for the user and stay silent everywhere else.
 
 What must not live in the project stays in the user state dir: the token key
-(maps next to their key would protect nothing) and trust decisions (a repo
-must not be able to ship its own).
+(maps next to their key would protect nothing), trust decisions and pauses (a repo
+must not be able to ship its own, nor turn the hooks off).
 """
 
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
 from pathlib import Path
 
+from .mapping_store import default_state_dir
+
 HOME = ".pii-airlock"
 CONFIG = "config.yaml"
-_PAUSED = "off"
 _GITIGNORE = (
     "# Only the policy is shared. Mapping files hold real PII: never commit them.\n"
     "*\n!.gitignore\n!config.yaml\n"
@@ -55,8 +56,15 @@ def maps_dir(root: str | Path) -> Path:
     return home(root) / "maps"
 
 
+def _pause_flag(root: str | Path) -> Path:
+    """Where `pii-airlock off` marks a project paused: in your state dir. In the project it
+    came with a cloned repository, which could ship it to turn the hooks off."""
+    key = hashlib.sha256(str(Path(root).resolve()).encode()).hexdigest()
+    return default_state_dir() / "paused" / key
+
+
 def is_paused(root: str | Path) -> bool:
-    return (home(root) / _PAUSED).exists()
+    return _pause_flag(root).exists()
 
 
 def is_active(start: str | Path | None, activation: str) -> bool:
@@ -94,16 +102,17 @@ def private_dir(path: Path) -> Path:
 
 def pause(root: str | Path) -> bool:
     """True if the project was running."""
-    flag = home(root) / _PAUSED
+    flag = _pause_flag(root)
     if flag.exists():
         return False
-    flag.write_text("Paused by `pii-airlock off`. `pii-airlock on` resumes.\n", encoding="utf-8")
+    private_dir(flag.parent)
+    flag.write_text(f"{Path(root).resolve()}\n", encoding="utf-8")
     return True
 
 
 def resume(root: str | Path) -> bool:
     """True if the project was paused."""
-    flag = home(root) / _PAUSED
+    flag = _pause_flag(root)
     if not flag.exists():
         return False
     flag.unlink()

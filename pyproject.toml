@@ -28,6 +28,8 @@ dependencies = [
     "click>=8.0",
     "pyyaml>=6.0",
     "cryptography>=42",
+    # Custom patterns, with a time limit (pii_scrub/patterns.py); Presidio needs it too.
+    "regex>=2023.0",
     # Model downloads (pii_scrub/models.py); both come with spaCy too.
     "packaging>=20",
     "requests>=2.13",

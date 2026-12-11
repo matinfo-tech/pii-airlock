@@ -47,13 +47,13 @@ my-project/.pii-airlock/
   config.yaml   your rules: allow/deny lists, actions, patterns    shared with the team (committed)
   .gitignore    ignores everything else                            committed
   maps/         the keys to undo a cleanup (real values, encrypted)  local only
-  off           present while paused (`pii-airlock off`)             local only
 ```
 
 - The hooks are installed once for your user and **do nothing outside a project folder**, so unrelated projects are
   untouched. The folder is found from any subdirectory.
-- The secret key behind your placeholders and your trust decisions stay in `~/.local/state/pii-airlock/`, never in
-  the project. Encrypted maps next to their key would protect nothing.
+- The secret key behind your placeholders, your trust decisions and your pauses (`pii-airlock off`) stay in
+  `~/.local/state/pii-airlock/`, never in the project. Encrypted maps next to their key would protect nothing, and a
+  repository you clone cannot ship a pause that turns the hooks off.
 - To guard every directory instead, set `activation: always` in `~/.config/pii-airlock/config.yaml`.
 - The gateway has no notion of project: it cleans whatever is sent to it.
 
