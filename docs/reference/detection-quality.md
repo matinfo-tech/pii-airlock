@@ -7,8 +7,8 @@ getting worse. All numbers come from test sets of fake data in the repository (`
 
 | Test set | What is in it |
 |---|---|
-| Labeled texts (136 texts, 195 values) | Messages and documents in English, French, German, Italian and Spanish with names, places, e-mails, phones, IBANs, national ids and secrets |
-| Developer content (167 texts) | What a coding agent sends: prompts with paths, command output, stack traces, logs, ids, manifests, configuration, Markdown, diffs. 132 hold no personal data, 35 hold a name or an e-mail next to technical text |
+| Labeled texts (138 texts, 201 values) | Messages and documents in English, French, German, Italian and Spanish with names, places, e-mails, phones, IBANs, national ids and secrets |
+| Developer content (169 texts) | What a coding agent sends: prompts with paths, command output, stack traces, logs, ids, manifests, configuration, Markdown, diffs. 133 hold no personal data, 36 hold a name or an e-mail next to technical text |
 | Held-out developer content (80 texts) | The same kinds of text, written separately and never used to tune the rules. It shows how the rules do on text nobody tuned them for |
 | Code-like inputs (160) | Shell commands, search patterns and code snippets. 139 hold no personal data |
 | Disguised values (45) | Personal data hidden with invisible characters, look-alike letters, escapes, `[at]`, base64 |
@@ -23,9 +23,9 @@ on the test sets as they were then: they have grown since, so some totals differ
 
 | | Before | Now |
 |---|---|---|
-| Developer texts with no false alarm | 49 of 125 | **129 of 132** |
-| False alarms per 1,000 words of developer text | 60.8 | **1.6** |
-| Technical tokens left untouched (paths, ids, versions...) | 334 of 438 | **456 of 457** |
+| Developer texts with no false alarm | 49 of 125 | **129 of 133** |
+| False alarms per 1,000 words of developer text | 60.8 | **1.9** |
+| Technical tokens left untouched (paths, ids, versions...) | 334 of 438 | **459 of 461** |
 | Held-out developer texts with no false alarm | 4 of 60 | **40 of 60** |
 | False alarms per 1,000 words of held-out text | 85.6 | **11.3** |
 | Code-like inputs with no false alarm, before the hooks' code filter | 77 of 135 | **136 of 139** |
@@ -33,9 +33,9 @@ on the test sets as they were then: they have grown since, so some totals differ
 | Disguised values found | 31 of 32 | **32 of 32** |
 | Names found (recall) | 1.00 | **1.00** |
 | Secrets found (API keys, tokens, private keys, passwords) | not measured | **22 of 22** |
-| Personal data values hidden in developer texts | 53 of 56 | **56 of 56** |
+| Personal data values hidden in developer texts | 53 of 56 | **58 of 58** |
 | Personal data values hidden in held-out developer texts | not measured | **55 of 55** |
-| Share of person findings that are real names | 0.60 | **0.78** |
+| Share of person findings that are real names | 0.60 | **0.79** |
 | Share of place findings that are real places | 0.34 | **0.72** |
 
 Most of the gain comes from technical tokens: a path, link, identifier, version, hash or flag is never read as a name
@@ -46,7 +46,7 @@ reads as a name is kept there: with the default English and French models, `Das 
 `Bitte prüfen Sie das Budget` is no longer flagged, while `Petra Schneider` in the same text still is.
 
 The small models (`_sm`) flag more ordinary capitalized words such as `Dec`, `Manual` or `Owner`. With the small
-models for English, French, German and Italian, 103 of the 132 developer texts are clean (15.3 false alarms per 1,000
+models for English, French, German and Italian, 103 of the 133 developer texts are clean (15.8 false alarms per 1,000
 words), and 29 of the 60 held-out ones. This is one more reason to keep the default `_md` models. When a default
 model is missing, pii-airlock uses another installed size of it (`_sm` or `_lg`) instead of stopping, and the numbers
 above no longer apply: `pii-airlock doctor` shows it as a stand-in, and `pii-airlock download-models` gets the
@@ -68,12 +68,16 @@ default one.
   model. When the person's own e-mail address is next to it (`maria.rossi@…`), the name is found from the address.
   In a table pasted as text (CSV, TSV, Markdown) or a form with its label on a line of its own (`Nom :` then
   `Petit`), a column title such as `Nom complet`, `Prénom`, `last_name` or `Date of birth` types the values below
-  it, and that title is not read as a name. The other titles can still be flagged (`Statut`, `Ville`). A column titled only `Name` or `Nom` counts only when the
-  table has another column of personal data (e-mail, phone, address), because `| Name | Description |` also lists
-  options and services. **Without one, its names are left to the model, which misses most surnames written
-  alone**: in a test CSV `id,Nom,Ville` with 10 surnames (`Moreau`, `Lefort`…), 8 were missed, and the titles
-  `Nom` and `Ville` were flagged. First and last names together (`Claire Moreau`) are found. Elsewhere too, a name
-  is left to the model.
+  it, and that title is not read as a name. The other titles can still be flagged (`Statut`, `Ville`).
+  A column titled only `Name` or `Nom` also titles options and services (`| Name | Description |`). It counts
+  when the table has another column of personal data (e-mail, phone, address). Without one, it counts when every
+  cell under it reads as a name and no other title says the rows are things (`Description`, `Type`, `Default`,
+  `Version`…), so the surnames of `id,Nom,Ville` are found. Two limits follow from this:
+  - A list of services with capitalized names under `| Name | Status |` (`Engine`, `Gateway`) is read as people.
+  - A column of surnames is left to the model when one of its cells is not a name, or when it has only one row.
+    The model misses most surnames written alone.
+
+  Elsewhere too, a name is left to the model.
 - **A name only inside a file name.** A name whose words are joined by underscores is found (`Jean_Dupont_CV.pdf`,
   `Offer_Maria_Rossi.docx`), sometimes with a word next to it (`Offer_Maria`). Written with hyphens, dots or in lower
   case (`jean.dupont.cv.pdf`), it is replaced only when the name also appears somewhere else in the request.

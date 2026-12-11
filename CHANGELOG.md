@@ -38,9 +38,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prompt no longer waits about 2 seconds for the models to load.
 - The [detection quality](https://pii-airlock.matinfo.tech/reference/detection-quality) page
   gives the current numbers on the larger test sets, adds secrets and names the model misses,
-  and says what is still missed: surnames alone in a column titled only `Name` or `Nom`.
+  and lists the limits that remain.
 
 ### Fixed
+
+- Surnames in a table column titled only `Name` or `Nom` were left to the model, which misses most
+  surnames written alone: in `id,Nom,Ville` with 10 surnames, 8 were sent in clear. Such a column
+  counted only next to an e-mail, phone or address column. It now also counts when every cell
+  under it reads as a name and no other title says the rows are things (`Description`, `Type`,
+  `Default`, `Version`…).
 
 - A file with Windows line endings (`\r\n`) was checked less well than the same file with Unix ones. The rules
   about lines did not apply: column titles of a Markdown table such as `Area` or `Owner` were flagged as names
