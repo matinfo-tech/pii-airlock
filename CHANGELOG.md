@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A name with a Turkish dotless ı (`Kılıç Arslan`) found again in capitals (`KILIÇ ARSLAN`)
+  stopped the whole check with an error: the gateway refused the request and the hooks treated
+  it as sensitive. Both spellings are now replaced.
 - Any 10-digit number that passed the UK NHS checksum, one in 11 (timestamps, order numbers),
   was replaced as `UK_NHS`, and also reported as a phone number. `UK_NHS` now needs a keyword
   such as `NHS number` or `nhs_number`, like the other national IDs. On the developer corpus, extra
