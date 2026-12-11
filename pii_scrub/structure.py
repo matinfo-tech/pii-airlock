@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_left, bisect_right
+from functools import cache
 from itertools import accumulate
 
 from . import langguess
@@ -248,6 +249,100 @@ def names_in_view(view: str, start: int, end: int,
             if not any(w.casefold() in TECH_WORDS for w in m.group().split()):
                 out.append(m.span())
     return out
+
+
+# --- widening a name the model cut short ---------------------------------------
+# The model can stop at a letter it rarely saw ("Ms Ayşe" of "Ms Ayşe Yılmaz") or start
+# one word late ("Yilmaz" of "Frau Ayse Yilmaz"). The placeholder then sits next to the
+# rest of the name, in clear.
+
+_MAX_WIDEN = 3  # words added on each side, at most
+# A word right after a space or tab, possibly with a possessive "'s", not glued to more.
+_WORD_AFTER = re.compile(r"[ \t]+([^\W\d_]+(?:['’-][^\W\d_]+)*?)(?:['’]s)?(?![\w@/\\'’-])")
+# A word right before a space or tab, not glued to what precedes it.
+_WORD_BEFORE = re.compile(r"(?<![\w@/\\.'’-])([^\W\d_]+(?:['’-][^\W\d_]+)*)[ \t]+\Z")
+_WORD_PARTS = re.compile(r"['’-]")
+# What ends a sentence or opens a line item: the capital of the next word proves nothing.
+# Unlike `langguess`, an opening quote or bracket does not count: `client="David Miller"`.
+_BREAKS = ".!?:;\n•*#>|-"
+
+
+@cache
+def _common_words() -> frozenset[str]:
+    """Technical words and the function words of every common language, lowercase."""
+    return TECH_WORDS.union(*map(langguess.stop_words, langguess.VOTERS))
+
+
+def _name_shaped(word: str, caps: bool) -> bool:
+    """Capitalized like a name: "Yılmaz", "Nin-Garcia", "O'Brien"; "YILMAZ" in capitals."""
+    if caps:
+        return len(word) > 1 and word.isupper()
+    return all(p[:1].isupper() and not any(c.isupper() for c in p[1:])
+               for p in _WORD_PARTS.split(word))
+
+
+def _after_break(text: str, pos: int) -> bool:
+    i = pos - 1
+    while i >= 0 and text[i] in " \t":
+        i -= 1
+    return i < 0 or text[i] in _BREAKS
+
+
+def _word_beside(text: str, start: int, end: int, spans: TechnicalSpans,
+                 right: bool) -> tuple[int, int] | None:
+    """The word next to text[start:end] on one side, unless it is part of a technical token."""
+    if right:
+        m = _WORD_AFTER.match(text, end)
+    else:
+        m = _WORD_BEFORE.search(text, max(start - 80, 0), start)
+    if m is None or spans.overlapping(*m.span(1)):
+        return None
+    return m.span(1)
+
+
+def _name_word(text: str, span: tuple[int, int], caps: bool, right: bool) -> bool:
+    word = text[span[0]:span[1]]
+    return (_name_shaped(word, caps) and word.casefold() not in _common_words()
+            and (right or not _after_break(text, span[0])))
+
+
+def _name_beside(text: str, start: int, end: int, caps: bool, spans: TechnicalSpans,
+                 right: bool) -> tuple[int, int] | None:
+    """The name word next to text[start:end] on one side, with a particle ("van", "de")
+    in between if there is one. On the left, a word that opens a sentence is no evidence:
+    every sentence starts with a capital."""
+    word = _word_beside(text, start, end, spans, right)
+    if word is None:
+        return None
+    if text[word[0]:word[1]] in langguess.PARTICLES:
+        beyond = _word_beside(text, *word, spans, right)
+        if beyond is None or not _name_word(text, beyond, caps, right):
+            return None
+        return (word[0], beyond[1]) if right else (beyond[0], word[1])
+    return word if _name_word(text, word, caps, right) else None
+
+
+def widen_name(text: str, start: int, end: int,
+               spans: TechnicalSpans | None = None) -> tuple[int, int]:
+    """text[start:end], a PERSON finding, with the name words right next to it.
+
+    Only words on the same line, separated by spaces, shaped like a name and neither a
+    function word of a common language nor a technical one.
+    """
+    if spans is None:
+        spans = technical_spans(text)
+    words = _LETTERS.findall(text, start, end)
+    if not words:
+        return start, end
+    for right in (True, False):
+        edge = words[-1] if right else words[0]
+        caps = len(edge) > 1 and edge.isupper()
+        for _ in range(_MAX_WIDEN):
+            found = _name_beside(text, start, end, caps, spans, right)
+            if found is None:
+                break
+            start, end = (start, found[1]) if right else (found[0], end)
+    return start, end
 
 
 # --- refining a model finding ------------------------------------------------

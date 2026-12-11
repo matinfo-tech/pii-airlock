@@ -16,7 +16,7 @@ from pii_scrub import engine as engine_mod
 from pii_scrub import obfuscation
 from pii_scrub.config import Config
 from pii_scrub.engine import ScrubEngine
-from pii_scrub.structure import is_identifier, refine, technical_spans
+from pii_scrub.structure import is_identifier, refine, technical_spans, widen_name
 from pii_scrub.trust import tighten_only
 from tests.eval.run_eval import DEV_CORPUS
 
@@ -359,3 +359,58 @@ def test_token_lines_group_the_file_names_of_each_line():
         ("see Anna_Schmidt.docx and Tom_Becker.txt", ["Anna_Schmidt.docx", "Tom_Becker.txt"]),
     ]
     assert token_lines("", []) == []
+
+
+# --- a name the model cut short ----------------------------------------------------
+
+
+def _widened(text: str, span: str) -> str:
+    start = text.index(span)
+    s, e = widen_name(text, start, start + len(span))
+    return text[s:e]
+
+
+@pytest.mark.parametrize("text, span, name", [
+    # The model stops at a letter it rarely saw, or starts one word late: the rest of the
+    # name would stay in clear next to the placeholder.
+    ("Please call Ms Ayşe Yılmaz back.", "Ms Ayşe", "Ms Ayşe Yılmaz"),
+    ("Ms Ayşe Yılmaz's file is ready.", "Ms Ayşe", "Ms Ayşe Yılmaz"),
+    ("Rufen Sie bitte Frau Ayse Yilmaz zurück.", "Yilmaz", "Frau Ayse Yilmaz"),
+    ("Rufen Sie bitte Frau Nguyễn Văn Minh zurück.", "Văn Minh", "Frau Nguyễn Văn Minh"),
+    ("Le dossier de Søren Kierkegård est prêt.", "Søren", "Søren Kierkegård"),
+    ("Merci à Anaïs Nin-Garcia pour son aide.", "Anaïs", "Anaïs Nin-Garcia"),
+    ("Ask Ludwig van Beethoven about it.", "Ludwig", "Ludwig van Beethoven"),
+    ("THE FILE OF AYŞE YILMAZ IS READY", "AYŞE", "AYŞE YILMAZ"),
+    ('invoice = make_invoice(client="David Miller")', "Miller", "David Miller"),
+])
+def test_a_name_cut_short_is_widened_to_its_neighbours(text, span, name):
+    assert _widened(text, span) == name
+
+
+@pytest.mark.parametrize("text, span", [
+    ("Yesterday Jean called about the contract.", "Jean"),        # capital of a sentence start
+    ("- Yesterday Jean called.", "Jean"),                          # of a list item
+    ("Ask Jean The question tomorrow.", "Jean"),                   # a function word
+    ("Ask Jean Python questions.", "Jean"),                        # a technical word
+    ("Ask Jean\nMartin knows it.", "Jean"),                        # another line
+    ("Ask Martin \nJean knows it.", "Jean"),
+    ("Ask Jean, Martin knows it.", "Jean"),                        # punctuation in between
+    ("Ask Jean about JSON parsing.", "Jean"),                      # lowercase, all caps
+    ("Ask Jean HttpClient details.", "Jean"),                      # an identifier
+    ("Ask Jean Config.yaml details.", "Jean"),                     # a file name
+    ("Ask Jean van the details.", "Jean"),                         # a particle, then no name
+    ("Rufen Sie bitte Jean an.", "Jean"),
+])
+def test_a_name_is_not_widened_to_ordinary_words(text, span):
+    assert _widened(text, span) == span
+
+
+def test_the_engine_hides_the_whole_name_the_model_cut_short(monkeypatch):
+    text = "Please call Ms Ayşe Yılmaz back."
+    cut = (text.index("Ms"), text.index(" Yılmaz"))
+    eng = ScrubEngine(Config(languages=["en"], models={"en": "en_x"}, builtin_recognizers=False))
+    monkeypatch.setattr(eng, "_model_findings", lambda t, lang: (("PERSON",) + cut + (0.85,),))
+
+    found = [(d.entity_type, text[d.start:d.end]) for d in eng.detect(text)]
+
+    assert found == [("PERSON", "Ms Ayşe Yılmaz")]
