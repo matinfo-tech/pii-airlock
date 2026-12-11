@@ -7,10 +7,10 @@ getting worse. All numbers come from test sets of fake data in the repository (`
 
 | Test set | What is in it |
 |---|---|
-| Labeled texts (153 values) | Messages and documents in English, French, German, Italian and Spanish with names, places, e-mails, phones, IBANs, national ids and secrets |
-| Developer content (160 texts) | What a coding agent sends: prompts with paths, command output, stack traces, logs, ids, manifests, configuration, Markdown, diffs. 125 hold no personal data, 35 hold a name or an e-mail next to technical text |
+| Labeled texts (136 texts, 195 values) | Messages and documents in English, French, German, Italian and Spanish with names, places, e-mails, phones, IBANs, national ids and secrets |
+| Developer content (167 texts) | What a coding agent sends: prompts with paths, command output, stack traces, logs, ids, manifests, configuration, Markdown, diffs. 132 hold no personal data, 35 hold a name or an e-mail next to technical text |
 | Held-out developer content (80 texts) | The same kinds of text, written separately and never used to tune the rules. It shows how the rules do on text nobody tuned them for |
-| Code-like inputs (135) | Shell commands, search patterns and code snippets |
+| Code-like inputs (160) | Shell commands, search patterns and code snippets. 139 hold no personal data |
 | Disguised values (45) | Personal data hidden with invisible characters, look-alike letters, escapes, `[at]`, base64 |
 
 For developer content, a text counts as **clean** when nothing in it would be replaced. A false alarm there stops the
@@ -18,21 +18,24 @@ agent, or puts a placeholder where it expects a path.
 
 ## Results with the default models
 
-These numbers use English and French, `en_core_web_md` and `fr_core_news_md`. "Before" is version 0.9.2.
+These numbers use English and French, `en_core_web_md` and `fr_core_news_md`. "Before" is version 0.9.2, measured
+on the test sets as they were then: they have grown since, so some totals differ.
 
 | | Before | Now |
 |---|---|---|
-| Developer texts with no false alarm | 49 of 125 | **122 of 125** |
+| Developer texts with no false alarm | 49 of 125 | **129 of 132** |
 | False alarms per 1,000 words of developer text | 60.8 | **1.6** |
-| Technical tokens left untouched (paths, ids, versions...) | 334 of 438 | **437 of 438** |
+| Technical tokens left untouched (paths, ids, versions...) | 334 of 438 | **456 of 457** |
 | Held-out developer texts with no false alarm | 4 of 60 | **40 of 60** |
 | False alarms per 1,000 words of held-out text | 85.6 | **11.3** |
-| Code-like inputs with no false alarm | 77 of 135 | **132 of 135** |
+| Code-like inputs with no false alarm, before the hooks' code filter | 77 of 135 | **136 of 139** |
+| Code-like inputs with no false alarm, after it | not measured | **138 of 139** |
 | Disguised values found | 31 of 32 | **32 of 32** |
 | Names found (recall) | 1.00 | **1.00** |
+| Secrets found (API keys, tokens, private keys, passwords) | not measured | **22 of 22** |
 | Personal data values hidden in developer texts | 53 of 56 | **56 of 56** |
 | Personal data values hidden in held-out developer texts | not measured | **55 of 55** |
-| Share of person findings that are real names | 0.60 | **0.76** |
+| Share of person findings that are real names | 0.60 | **0.78** |
 | Share of place findings that are real places | 0.34 | **0.72** |
 
 Most of the gain comes from technical tokens: a path, link, identifier, version, hash or flag is never read as a name
@@ -43,23 +46,34 @@ reads as a name is kept there: with the default English and French models, `Das 
 `Bitte prüfen Sie das Budget` is no longer flagged, while `Petra Schneider` in the same text still is.
 
 The small models (`_sm`) flag more ordinary capitalized words such as `Dec`, `Manual` or `Owner`. With the small
-models for English, French, German and Italian, 97 of the 125 developer texts are clean. This is one more reason to
-keep the default `_md` models.
+models for English, French, German and Italian, 103 of the 132 developer texts are clean (15.3 false alarms per 1,000
+words), and 29 of the 60 held-out ones. This is one more reason to keep the default `_md` models. When a default
+model is missing, pii-airlock uses another installed size of it (`_sm` or `_lg`) instead of stopping, and the numbers
+above no longer apply: `pii-airlock doctor` shows it as a stand-in, and `pii-airlock download-models` gets the
+default one.
 
 ## What it still gets wrong
 
 - **Capitalized words that are not names.** A third of the held-out texts still have a false alarm. Most are a
   single capitalized word the model reads as a name: an ordinary English word on its own (`Retry`, `Channel`,
   `Invalid`), a programming language that is also a first name (`Julia`, `Crystal`: kept on purpose), or a German
-  noun in a short text where there is too little German to tell (`Fehler`). When it happens in your project, run
+  or Italian word when that language is not installed (`Bitte`, `Freitag`, `Oggi`, or `Fehler` in a short text
+  where there is too little German to tell). When it happens in your project, run
   [`pii-airlock allow "<term>"`](/customize/allow-and-deny), or [add the language](/customize/languages).
-- **Names the model does not see.** A name in code (`User(name="Maria Rossi")`) can be missed by the language
+- **Names the model misses entirely.** In a test of 20 accented and non-Western names in 6 sentences each, in
+  English, French and German, 2 of the 120 texts had their name missed: the model found nothing to hide
+  (`Olumide Adébáyọ̀ will join the call.`). When the model finds only part of a name, the name-shaped words right
+  next to it are added, so `Ms Ayşe Yılmaz` is hidden whole; in that test, no name was left half hidden.
+- **Names in code and tables.** A name in code (`User(name="Maria Rossi")`) can be missed by the language
   model. When the person's own e-mail address is next to it (`maria.rossi@…`), the name is found from the address.
   In a table pasted as text (CSV, TSV, Markdown) or a form with its label on a line of its own (`Nom :` then
-  `Petit`), a column title such as `Nom`, `Prénom`, `last_name` or `Date of birth` types the values below it, and
-  the titles themselves are not read as names. A column titled only `Name` or `Nom` counts when the table has
-  another column of personal data (e-mail, phone, address): `| Name | Description |` also lists options and
-  services. Elsewhere a name is still left to the model.
+  `Petit`), a column title such as `Nom complet`, `Prénom`, `last_name` or `Date of birth` types the values below
+  it, and that title is not read as a name. The other titles can still be flagged (`Statut`, `Ville`). A column titled only `Name` or `Nom` counts only when the
+  table has another column of personal data (e-mail, phone, address), because `| Name | Description |` also lists
+  options and services. **Without one, its names are left to the model, which misses most surnames written
+  alone**: in a test CSV `id,Nom,Ville` with 10 surnames (`Moreau`, `Lefort`…), 8 were missed, and the titles
+  `Nom` and `Ville` were flagged. First and last names together (`Claire Moreau`) are found. Elsewhere too, a name
+  is left to the model.
 - **A name only inside a file name.** A name whose words are joined by underscores is found (`Jean_Dupont_CV.pdf`,
   `Offer_Maria_Rossi.docx`), sometimes with a word next to it (`Offer_Maria`). Written with hyphens, dots or in lower
   case (`jean.dupont.cv.pdf`), it is replaced only when the name also appears somewhere else in the request.
@@ -83,6 +97,9 @@ Every pull request runs:
 - **Property-based tests**: generated paths, commands, identifiers, versions, hashes and links (150 cases per test on
   every run; 3,000 new random cases per test every week and before a rule change). Even when the model is made to call them names, they are
   never replaced, and a name next to them is still found.
+
+Every week, the tests also run on Linux, Windows and macOS (Apple silicon and Intel) with Python 3.11 to 3.14, and
+the default-model gate and the end-to-end tests run on Windows and macOS too.
 
 To check your own setup, run `python -m tests.eval.run_eval -v` from a clone of the repository (see
 [Contributing](https://github.com/matinfo-tech/pii-airlock/blob/main/CONTRIBUTING.md)).
