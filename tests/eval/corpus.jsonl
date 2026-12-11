@@ -109,3 +109,16 @@
 {"id": "en-name-only-in-file-name", "lang": "en", "text": "Please review the attachments: Maria_Rossi.docx and Release_Notes_2024.pdf before Friday.", "pii": [["PERSON", "Maria_Rossi"]]}
 {"id":"en-phone-overlap","lang":"en","text":"Call me on +39 943 476 5919 tomorrow, it is my mobile.","pii":[["PHONE_NUMBER","+39 943 476 5919"]]}
 {"id":"en-nhs-number","lang":"en","text":"Her NHS number is 943 476 5919, please update the referral letter.","pii":[["UK_NHS","943 476 5919"]]}
+{"id": "en-aws-secret-slash", "lang": "en", "text": "Rotate it: aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY was in the old .env.", "pii": [["SECRET", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"]]}
+{"id": "en-env-password-short", "lang": "en", "text": "The staging .env has DB_PASSWORD=hunter22 on line 4.", "pii": [["SECRET", "hunter22"]]}
+{"id": "en-yaml-password", "lang": "en", "text": "database:\n  user: app\n  password: s3cr3t!\n  host: db.internal", "pii": [["SECRET", "s3cr3t!"]]}
+{"id": "en-basic-auth", "lang": "en", "text": "The request sent Authorization: Basic dXNlcjpwYXNzd29yZA== and got a 401.", "pii": [["SECRET", "dXNlcjpwYXNzd29yZA=="]]}
+{"id": "en-bearer-opaque", "lang": "en", "text": "curl -H \"Authorization: Bearer 9f8e7d6c5b4a39281706f5e4d3c2b1a0\" https://api.example.com/v1/me", "pii": [["SECRET", "9f8e7d6c5b4a39281706f5e4d3c2b1a0"]]}
+{"id": "en-url-password-at", "lang": "en", "text": "DATABASE_URL=postgres://app:p@ss/w0rd@db.internal:5432/app", "pii": [["SECRET", "p@ss/w0rd"]]}
+{"id": "en-pgp-key", "lang": "en", "text": "Backup key:\n-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBF0fakefakefake\n-----END PGP PRIVATE KEY BLOCK-----", "pii": [["SECRET", "-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBF0fakefakefake\n-----END PGP PRIVATE KEY BLOCK-----"]]}
+{"id": "en-slack-app-token", "lang": "en", "text": "Set SLACK_APP_TOKEN to xapp-1-A0FAKE0001-1234567890123-abcdef0123456789 in the bot config.", "pii": [["SECRET", "xapp-1-A0FAKE0001-1234567890123-abcdef0123456789"]]}
+{"id": "en-stripe-webhook", "lang": "en", "text": "The webhook signing secret is whsec_abcdefghijklmnopqrstuvwxyz012345, keep it out of git.", "pii": [["SECRET", "whsec_abcdefghijklmnopqrstuvwxyz012345"]]}
+{"id": "en-npm-token", "lang": "en", "text": "//registry.npmjs.org/:_authToken=npm_abcdefghijklmnopqrstuvwxyz0123456789", "pii": [["SECRET", "npm_abcdefghijklmnopqrstuvwxyz0123456789"]]}
+{"id": "en-pypi-token", "lang": "en", "text": "Upload with token pypi-AgEIcHlwaS5vcmcCJGFiY2RlZmFrZWZha2VmYWtlZmFrZQ from the release job.", "pii": [["SECRET", "pypi-AgEIcHlwaS5vcmcCJGFiY2RlZmFrZWZha2VmYWtlZmFrZQ"]]}
+{"id": "en-azure-connection", "lang": "en", "text": "DefaultEndpointsProtocol=https;AccountName=fakeacct;AccountKey=Zm9vYmFyZmFrZWtleS9mYWtla2V5K2Zha2VrZXk=;EndpointSuffix=core.windows.net", "pii": [["SECRET", "Zm9vYmFyZmFrZWtleS9mYWtla2V5K2Zha2VrZXk="]]}
+{"id": "en-azure-sas", "lang": "en", "text": "Download from https://fakeacct.blob.core.windows.net/c/report.csv?sv=2022-11-02&sp=r&sig=Zm9vYmFy%2FZmFrZSUyQnNpZw%3D today.", "pii": [["SECRET", "Zm9vYmFy%2FZmFrZSUyQnNpZw%3D"]]}

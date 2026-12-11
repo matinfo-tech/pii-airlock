@@ -43,6 +43,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Common secrets left the machine in clear: an AWS secret key with a `/`, a short
+  `DB_PASSWORD=hunter22` or `password: s3cr3t!`, `Authorization: Basic` and `Bearer` values, a
+  Slack webhook URL, a URL password with `@` in it, PGP private keys, and Slack app, Stripe webhook,
+  npm, PyPI, Azure and Twilio keys. All are now detected. Code around the same words
+  (`password: str`, `password=password`, `password = get_password()`) is no longer flagged. On
+  the test corpus, secrets found went from 41% to 100%; on the developer corpus, extra
+  detections went from 2.8 to 1.3 per 1,000 words.
 - Numbers in JSON were never checked: a phone or card number stored as a number
   (`"phone": 33612345678`) left the machine in clear, from `scrub` on a `.json` file and from the
   gateway in tool arguments and results. Whole numbers of 7 digits or more are now checked with
