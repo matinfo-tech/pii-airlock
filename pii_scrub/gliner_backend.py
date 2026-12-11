@@ -109,9 +109,11 @@ def load_model(name: str):
 
 def build_analyzer(config):
     """A Presidio AnalyzerEngine whose only NER is GLiNER."""
-    from presidio_analyzer import AnalyzerEngine, RecognizerRegistry, RecognizerResult
+    from presidio_analyzer import AnalyzerEngine, RecognizerResult
     from presidio_analyzer.local_recognizer import LocalRecognizer
     from presidio_analyzer.nlp_engine import SpacyNlpEngine
+
+    from .engine import _build_registry
 
     lang = config.languages[0]
     model = load_model(config.gliner_model)
@@ -144,9 +146,10 @@ def build_analyzer(config):
     nlp_engine = SpacyNlpEngine(models=[{"lang_code": lang, "model_name": "blank"}])
     # Tokenizer only, nothing to download. Presidio types `nlp` as None until load().
     nlp_engine.nlp = {lang: _blank_pipeline(lang)}  # type: ignore[assignment]
-    registry = RecognizerRegistry(supported_languages=[lang])
-    registry.load_predefined_recognizers(languages=[lang], nlp_engine=nlp_engine)
-    registry.remove_recognizer("SpacyRecognizer")  # the blank pipeline has no NER
+    # The same pattern recognizers as the spaCy backend, then GLiNER in place of spaCy's NER
+    # (the blank pipeline has none).
+    registry = _build_registry([lang], nlp_engine)
+    registry.remove_recognizer("SpacyRecognizer")
     registry.add_recognizer(GlinerRecognizer(
         supported_entities=sorted(entities), name="GLiNER", supported_language=lang
     ))

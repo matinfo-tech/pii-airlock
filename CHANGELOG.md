@@ -39,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With the GLiNER backend, a bare 10-digit number was still replaced as `UK_NHS` (phone numbers,
+  timestamps): the GLiNER backend built its own list of recognizers and kept Presidio's
+  `UK_NHS` and `IT_VAT_CODE`, which need no keyword. It now uses the same list as the spaCy
+  backend.
 - A PDF whose attached file has a type name that is not UTF-8 was refused as "not a valid PDF".
   It is now read, and the attachment is listed as a part that cannot be checked. Found by the
   type checker (`mypy`), which now runs in CI.
