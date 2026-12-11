@@ -29,7 +29,8 @@ gives the measured rates.
 Specific gaps:
 
 - **Images and audio** inside a request are forwarded unchecked (with a warning), unless `binary_parts: block`.
-  PDF and Word attachments are checked, and refused if they hold personal data.
+  PDF and Word attachments are checked, and refused if they hold personal data or a part that cannot be read
+  (a scanned page). Pictures on a PDF page that has text are not read.
 - **Output of tools** such as the result of `cat file` is not seen by hooks. The gateway does cover it.
 - **Copilot's default models and inline suggestions** cannot be protected at all.
 - **Websites and mobile apps** cannot be pointed at the gateway.

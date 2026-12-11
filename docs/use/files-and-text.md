@@ -67,6 +67,18 @@ Files inside a Word file are handled too:
   are, and `scrub` names them: `Not checked, left as they are: word/embeddings/Sheet1.xlsx`. Check them before
   you share the file.
 
+A PDF gives the cleaned text of its pages. Its other texts are checked too, so a name found there is also replaced
+in the pages, but they are not written out: the document properties (author, title), form field values,
+comments, bookmarks and the text of attached files. The program that made the file, dates and font settings are
+not treated as text.
+
+What cannot be read is not in the output, and `scrub` names it:
+
+- A page that shows something but has no text: a scan, text drawn as shapes, a font with no character map. Run
+  OCR on the file first. If no page has text, `scrub` writes nothing and exits with code 1.
+- A file attached to the PDF that is not text (a spreadsheet, another PDF): clean it on its own.
+- Pictures on a page that has text are not read, nor is text drawn only in a stamp (a comment's own text is).
+
 ```bash
 pii-airlock scrub report.csv -o report.clean.csv
 pii-airlock scrub contract.docx -o contract.clean.docx

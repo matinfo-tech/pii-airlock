@@ -17,24 +17,11 @@ pytest.importorskip("starlette")
 from pii_scrub import binary  # noqa: E402
 from pii_scrub.config import Config  # noqa: E402
 from pii_scrub.payload import binary_parts, get_adapter  # noqa: E402
+from tests.pdfs import PICTURE, pdf, text  # noqa: E402
 
 
-def _pdf(text: str) -> bytes:
-    stream = f"BT /F1 12 Tf 10 50 Td ({text}) Tj ET".encode()
-    objs = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
-            b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 100]/Contents 4 0 R"
-            b"/Resources<</Font<</F1 5 0 R>>>>>>",
-            b"<</Length %d>>stream\n%s\nendstream" % (len(stream), stream),
-            b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]
-    out, offsets = b"%PDF-1.4\n", []
-    for n, obj in enumerate(objs, 1):
-        offsets.append(len(out))
-        out += b"%d 0 obj\n%s\nendobj\n" % (n, obj)
-    xref = len(out)
-    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
-    out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
-    return out + b"trailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n" % (
-        len(objs) + 1, xref)
+def _pdf(value: str) -> bytes:
+    return pdf(text(value))
 
 
 def _docx(text: str) -> bytes:
@@ -105,7 +92,8 @@ def test_scan_reads_the_files_inside_a_word_document(caplog):
 
     sheet = _with_body("Report", _embedding("Sheet1.xlsx", b"PK\x03\x04 x", _XLSX_TYPE))
     msg = binary.check([(binary._DOCX, _b64(sheet))], "scan", _detect)
-    assert msg and _XLSX_TYPE in msg and "binary_parts: allow" in msg
+    assert msg and "Word document" in msg and "Sheet1.xlsx" in msg
+    assert "binary_parts: allow" in msg
 
     inner = _embedding("Doc1.docx", _docx("Contact jean@acme.ch"), binary._DOCX)
     msg = binary.check([(None, _b64(_with_body("Report", inner)))], "scan", _detect)
@@ -118,6 +106,22 @@ def test_scan_reads_the_files_inside_a_word_document(caplog):
         raw = _b64(_with_body("Report", picture))
         assert binary.check([(binary._DOCX, raw)], "scan", _detect) is None
     assert "1 image/audio part(s) unchecked" in caplog.text
+
+
+def test_scan_refuses_a_pdf_with_a_page_it_cannot_read():
+    pytest.importorskip("pdfminer")
+    msg = binary.check([(None, _b64(pdf(text("Cover page"), PICTURE)))], "scan", _detect)
+    assert msg and "PDF document" in msg and "page 2" in msg and "OCR" in msg
+
+
+def test_scan_checks_pdf_properties_and_form_fields():
+    pytest.importorskip("pdfminer")
+    author = pdf(text("Report"), objects=(b"<</Author(jean@acme.ch)>>",), info=4)
+    form = pdf(text("Form"), catalog=b"/AcroForm<</Fields[4 0 R]>>",
+               objects=(b"<</FT/Tx/T(mail)/V(jean@acme.ch)>>",))
+    for raw in (author, form):
+        msg = binary.check([("application/pdf", _b64(raw))], "scan", _detect)
+        assert msg and "EMAIL_ADDRESS" in msg and "jean" not in msg
 
 
 def test_scan_fails_closed_when_detection_fails():
@@ -206,6 +210,14 @@ def test_gateway_refuses_a_pdf_with_pii_and_sends_nothing():
     assert sent == []
 
 
+def test_gateway_refuses_a_scanned_pdf_and_sends_nothing():
+    pytest.importorskip("pdfminer")
+    client, sent = _gateway("scan")
+    resp = client.post("/anthropic/v1/messages", json=_message(_doc(pdf(PICTURE))))
+    assert resp.status_code == 403 and "page 1" in resp.text
+    assert sent == []
+
+
 def test_gateway_forwards_screenshots_and_clean_documents():
     pytest.importorskip("pdfminer")
     client, sent = _gateway("scan")
@@ -227,8 +239,8 @@ def test_gateway_block_mode_refuses_screenshots():
 def test_a_document_resent_every_turn_is_read_once(monkeypatch):
     pytest.importorskip("pdfminer")
     reads = []
-    real = binary._document_texts
-    monkeypatch.setattr(binary, "_document_texts",
+    real = binary.document_texts
+    monkeypatch.setattr(binary, "document_texts",
                         lambda raw, mime: reads.append(1) or real(raw, mime))
     part = [(None, _b64(_pdf("Quarterly report, turn after turn")))]
     for _ in range(3):

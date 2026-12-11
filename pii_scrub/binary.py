@@ -3,11 +3,11 @@
 Text can be rewritten; a PDF or a picture cannot, safely. So binary parts are
 never altered: under ``binary_parts: scan`` (the default) documents whose text can
 be extracted (PDF, Word) are scanned, and the request is refused if they hold
-personal data, or if a Word file carries a file that cannot be read (a
-spreadsheet, an old binary object); images, audio and video are forwarded with a
-warning (they cannot be read without OCR or speech recognition); any other file is
-refused, since what it holds is unknown. ``block`` refuses every binary part,
-``allow`` forwards them all.
+personal data, or a part that cannot be read (a PDF page that is a picture, a file
+attached to a PDF, a spreadsheet inside a Word file); images, audio and video are
+forwarded with a warning (they cannot be read without OCR or speech recognition); any
+other file is refused, since what it holds is unknown. ``block`` refuses every binary
+part, ``allow`` forwards them all.
 """
 
 from __future__ import annotations
@@ -17,15 +17,18 @@ import binascii
 import hashlib
 import logging
 from collections import Counter, OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from .formats.docx import DOCX_TYPE as _DOCX
+from .formats.pdf import PDF_TYPE as _PDF
 
 log = logging.getLogger("pii_airlock.binary")
 
-_MEDIA = ("image/", "audio/", "video/")
+MEDIA = ("image/", "audio/", "video/")
+#: documents whose text can be read: content type -> name in messages
+DOCUMENTS = {_PDF: "PDF", _DOCX: "Word"}
 _MAGIC = (
-    (b"%PDF", "application/pdf"),
+    (b"%PDF", _PDF),
     (b"\x89PNG", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF8", "image/gif"),
     (b"RIFF", "audio/wav"), (b"ID3", "audio/mpeg"), (b"OggS", "audio/ogg"),
     (b"fLaC", "audio/flac"),
@@ -33,8 +36,8 @@ _MAGIC = (
 
 #: texts -> entity type counts (the engine with the project's policy)
 Detect = Callable[[list[str]], Counter]
-#: (entity counts, content types of the embedded parts it could not read)
-Verdict = tuple[Counter, tuple[str, ...]]
+#: (entity counts, the (name, content type) of each part it could not read)
+Verdict = tuple[Counter, tuple[tuple[str, str], ...]]
 
 # Agents resend the whole conversation on every turn, attachments included: remember
 # each document's verdict (entity counts only, never its text) by content digest.
@@ -47,8 +50,8 @@ def _verdict(raw: bytes, mime: str, detect: Detect) -> Verdict:
     if key in _VERDICTS:
         _VERDICTS.move_to_end(key)
         return _VERDICTS[key]
-    texts, unchecked = _document_texts(raw, mime)
-    found = (detect(texts), unchecked)
+    texts, unchecked = document_texts(raw, mime)
+    found = (detect(texts), tuple(unchecked))
     _VERDICTS[key] = found
     while len(_VERDICTS) > _MAX_VERDICTS:
         _VERDICTS.popitem(last=False)
@@ -76,14 +79,27 @@ def _decode(data: str) -> bytes | None:
         return None
 
 
-def _document_texts(raw: bytes, mime: str) -> tuple[list[str], tuple[str, ...]]:
+def document_texts(raw: bytes, mime: str) -> tuple[list[str], list[tuple[str, str]]]:
+    """Every text of a PDF or Word document, and the (name, content type) of each part
+    that cannot be read: pictures, files inside it, pages with no readable text."""
     from .engine import collect_texts
     from .formats.docx import DocxHandler
     from .formats.pdf import PdfHandler
 
-    handler = PdfHandler(raw) if mime == "application/pdf" else DocxHandler(raw)
+    handler = PdfHandler(raw) if mime == _PDF else DocxHandler(raw)
     texts = collect_texts(lambda grab: handler.scrub(grab, lambda _e, v: v))
-    return texts, tuple(kind for _part, kind in handler.unchecked)
+    return texts, handler.unchecked
+
+
+def unreadable(unchecked: Iterable[tuple[str, str]]) -> list[str]:
+    """The names of the parts that are not pictures or sound, which `scan` lets through."""
+    return [name.lstrip("/") for name, kind in unchecked if not kind.startswith(MEDIA)]
+
+
+def listing(names: list[str], most: int = 5) -> str:
+    """`names` for a message: the first few, then how many more."""
+    shown = ", ".join(names[:most])
+    return f"{shown} and {len(names) - most} more" if len(names) > most else shown
 
 
 def check(parts: list[tuple[str | None, str]], mode: str, detect: Detect) -> str | None:
@@ -102,29 +118,29 @@ def check(parts: list[tuple[str | None, str]], mode: str, detect: Detect) -> str
     for declared, data in parts:
         raw = _decode(data) or b""
         mime = (declared or "").lower() or sniff(raw) or "application/octet-stream"
-        if mime.startswith(_MEDIA):
+        if mime.startswith(MEDIA):
             media += 1
             continue
-        if mime not in ("application/pdf", _DOCX):
+        if mime not in DOCUMENTS:
             return (f"pii-airlock: request not sent — it carries a `{mime}` file that "
                     "cannot be checked for personal data. Send its text instead, or set "
                     "`binary_parts: allow`.")
         try:
             counts, unchecked = _verdict(raw, mime, detect)
         except RuntimeError as exc:  # MissingExtra, or a model that will not load
-            return (f"pii-airlock: request not sent — a {mime.split('/')[-1].upper()} "
-                    f"document could not be checked: {exc}")
+            return (f"pii-airlock: request not sent — a {DOCUMENTS[mime]} document could "
+                    f"not be checked: {exc}")
         except Exception as exc:  # a broken file: never forward what was not read
-            return (f"pii-airlock: request not sent — a {mime.split('/')[-1].upper()} "
-                    f"document could not be read ({type(exc).__name__}).")
-        files = [kind for kind in unchecked if not kind.startswith(_MEDIA)]
-        if files:
-            return (f"pii-airlock: request not sent — a Word document carries a "
-                    f"`{files[0]}` file that cannot be checked for "
-                    "personal data. Remove it from the document, or set "
+            return (f"pii-airlock: request not sent — a {DOCUMENTS[mime]} document could "
+                    f"not be read ({type(exc).__name__}).")
+        parts = unreadable(unchecked)
+        if parts:
+            return (f"pii-airlock: request not sent — a {DOCUMENTS[mime]} document holds "
+                    f"parts that cannot be checked for personal data: {listing(parts)}. "
+                    "Send its text instead (a scanned page needs OCR first), or set "
                     "`binary_parts: allow`.")
         found += counts
-        media += len(unchecked) - len(files)
+        media += len(unchecked) - len(parts)
     if found:
         kinds = ", ".join(f"{t}×{n}" for t, n in sorted(found.items()))
         return (f"pii-airlock: request not sent — an attached document contains personal "

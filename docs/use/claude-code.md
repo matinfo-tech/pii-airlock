@@ -120,7 +120,11 @@ By default the hooks **fail closed**: when detection cannot run, the input count
 ## What hooks cannot see
 
 Hooks check what goes **into** a tool. They cannot see what a tool **prints back**. If Claude runs `cat customers.csv`,
-the output reaches the AI unchecked. Images and PDFs are not inspected either.
+the output reaches the AI unchecked. Pictures are not inspected either.
+
+When Claude reads a PDF or a Word file, all its text is checked, as [the gateway](/use/gateway#images-audio-and-attached-files)
+does: pages, properties such as the author, form fields and comments. A part that cannot be read (a page that is
+a scan, a file attached inside it) and any other binary file count as sensitive, like a failed check.
 
 For full coverage, also send Claude Code's traffic through the gateway:
 

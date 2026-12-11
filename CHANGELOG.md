@@ -43,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   send the user to `doctor`. They now show the problem on one line, and other commands print a
   one-line error. `doctor` also warns when `hook_fallback: regex` is set, since names and places
   are then not detected while the daemon is down.
+- `scrub` on a scanned PDF wrote an empty file and exited with code 0, as if it had been cleaned.
+  It now writes nothing and exits with code 1 when no page has text, and names the pages it
+  could not read otherwise.
 
 ### Security
 
@@ -94,6 +97,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gateway); the page preview picture, which shows the page before cleaning, is removed. Anything
   else inside (a spreadsheet, a picture) is named by `scrub` as not checked, and refused by the
   gateway unless it is a picture.
+- PDFs were only partly checked. The gateway sent a PDF whose personal data sat in its properties
+  (author, title), XMP metadata, form fields or comments, and a scanned PDF, unchecked. When Claude
+  read a PDF, the hooks scanned its raw, mostly compressed bytes, or nothing at all if a NUL byte
+  came early, as for any binary file. Every text a PDF carries is now checked, and a Word file
+  read by Claude is checked like the gateway does. A part that cannot be read (a page that shows
+  something but has no text, an attached file that is not text) is refused by the gateway, and in
+  the hooks it counts as sensitive, like any other binary file. Text in UTF-16 is now read.
 
 ## [0.10.0] - 2026-12-10
 
