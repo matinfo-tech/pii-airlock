@@ -30,7 +30,7 @@ from __future__ import annotations
 import io
 import zipfile
 
-from .base import Handler, MissingExtra, Scrubber, Tokenizer
+from .base import Handler, MissingExtra, Scrubber, Tokenizer, Unreadable
 
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 #: an embedded Word file nested deeper than this is not opened
@@ -84,7 +84,11 @@ class DocxHandler(Handler):
             raise MissingExtra("docx", "python-docx") from exc
 
         assert isinstance(self.raw, (bytes, bytearray))
-        return self._clean(docx.Document(io.BytesIO(self.raw)), scrub)
+        try:
+            doc = docx.Document(io.BytesIO(self.raw))
+        except Exception:  # noqa: BLE001 - any parser error: not a Word document
+            raise Unreadable("it is not a valid Word document") from None
+        return self._clean(doc, scrub)
 
     def _clean(self, doc, scrub: Scrubber) -> bytes:
         from docx.opc.part import XmlPart  # type: ignore

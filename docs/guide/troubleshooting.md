@@ -6,6 +6,13 @@ Start with the health check. It names the problem most of the time.
 pii-airlock doctor
 ```
 
+It checks the settings, the models, the gateway, the hooks and two things that otherwise show up late:
+
+- **Key**: the file behind placeholders and encrypted maps. A damaged key means `restore` cannot open the maps;
+  a key other users can read is flagged with the `chmod` that fixes it.
+- **Project**: whether the current project's settings are trusted. Until you run `pii-airlock trust`, only the
+  settings that make protection stricter apply.
+
 Find your symptom below.
 
 ## Installing

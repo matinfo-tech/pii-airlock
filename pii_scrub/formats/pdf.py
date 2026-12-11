@@ -20,7 +20,7 @@ import re
 from collections.abc import Iterator
 from functools import cached_property
 
-from .base import Handler, MissingExtra, Scrubber, Tokenizer
+from .base import Handler, MissingExtra, Scrubber, Tokenizer, Unreadable
 
 PDF_TYPE = "application/pdf"
 # pdfminer writes a glyph it cannot map to a character as (cid:N)
@@ -79,9 +79,12 @@ class PdfHandler(Handler):
             raise MissingExtra("pdf", "pdfminer.six") from exc
 
         assert isinstance(self.raw, (bytes, bytearray))
-        doc = PDFDocument(PDFParser(io.BytesIO(bytes(self.raw))))
-        pages, unreadable = _pages(doc)
-        strings, files = _strings(doc)
+        try:
+            doc = PDFDocument(PDFParser(io.BytesIO(bytes(self.raw))))
+            pages, unreadable = _pages(doc)
+            strings, files = _strings(doc)
+        except Exception:  # noqa: BLE001 - any parser error: not a readable PDF
+            raise Unreadable("it is not a valid PDF") from None
         hidden = list(dict.fromkeys(text for key, text in strings if _is_text(key, text)))
         return pages, hidden, unreadable + files
 

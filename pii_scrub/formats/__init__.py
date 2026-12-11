@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .base import Handler, MissingExtra, Scrubber
+from .base import Handler, MissingExtra, Scrubber, Unreadable
 from .csv_json import CsvHandler, JsonHandler
 from .docx import DocxHandler
 from .pdf import PdfHandler
@@ -14,6 +14,7 @@ __all__ = [
     "Handler",
     "MissingExtra",
     "Scrubber",
+    "Unreadable",
     "get_handler_class",
     "FORMATS",
 ]
