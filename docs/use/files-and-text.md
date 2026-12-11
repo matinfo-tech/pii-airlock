@@ -55,6 +55,11 @@ Details on where maps live and how they are protected: [Data handling](/referenc
 | Word `.docx` | Needs the `docx` extra | Changed paragraphs lose inline formatting such as a bold word in the middle. |
 | PDF | Needs the `pdf` extra | Text only. You get cleaned text, not a new PDF. |
 
+In a Word file, every part is cleaned, not only the text you see: headers and footers, notes, comments, tracked
+changes, charts, image alt text, link targets, custom XML and the document properties. Author, manager and company
+fields are emptied, since a short name there is hard to detect. Embedded files (a spreadsheet or an image inside the
+document) are not cleaned.
+
 ```bash
 pii-airlock scrub report.csv -o report.clean.csv
 pii-airlock scrub contract.docx -o contract.clean.docx

@@ -2,16 +2,20 @@
 
 Reads with python-docx (a core dependency).
 
-Covered: body, tables, text boxes, headers and footers, footnotes, endnotes,
-comments (including parts python-docx only keeps as raw bytes), tracked
-deletions, hyperlink text and targets (``mailto:`` ...), field codes, and
-document properties. Author names (document properties, comment and tracked
-change authors) are replaced outright: they identify a person but are too short
-for reliable detection.
+Every XML part is visited with one rule set: the body, headers and footers,
+notes, comments, charts, custom XML, people and the document properties.
 
-Text is scrubbed at paragraph granularity so that entities spanning multiple
-runs are still caught; when a paragraph changes, its text is collapsed into the
-first text node (formatting within a scrubbed paragraph is not preserved).
+- Paragraph text is scrubbed per paragraph, so an entity split across runs is
+  still found; a changed paragraph is collapsed into its first text node
+  (formatting within it is not kept).
+- Every other text node is scrubbed: field codes, tracked deletions, chart
+  values, custom properties.
+- Attributes that name a person (``author``, ``initials``, ``userId``, in any
+  namespace) and the author, manager and company properties are replaced
+  outright: they identify a person but are too short for reliable detection.
+- Free-text attributes are scrubbed: alt text, tooltips, field instructions,
+  document variables, content control names. Ids and style names are kept.
+- External link targets (``mailto:`` ...) are scrubbed.
 """
 
 from __future__ import annotations
@@ -20,9 +24,30 @@ import io
 
 from .base import Handler, MissingExtra, Scrubber, Tokenizer
 
-# Core properties that are free text (scrubbed) / identify a person (cleared).
-_SCRUB_PROPS = ("title", "subject", "keywords", "comments", "category", "content_status")
-_CLEAR_PROPS = ("author", "last_modified_by")
+_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+#: paragraph tag -> the tag of its text runs; a paragraph is scrubbed as one string
+_PARAGRAPHS = {f"{{{_W}}}p": f"{{{_W}}}t", f"{{{_A}}}p": f"{{{_A}}}t"}
+_RUN_TEXT = {text: para for para, text in _PARAGRAPHS.items()}
+_EXT = "{http://schemas.openxmlformats.org/officeDocument/2006/extended-properties}"
+#: properties that name a person: emptied
+_CLEAR_ELEMENTS = frozenset({
+    "{http://purl.org/dc/elements/1.1/}creator",
+    "{http://schemas.openxmlformats.org/package/2006/metadata/core-properties}lastModifiedBy",
+    f"{_EXT}Manager",
+    f"{_EXT}Company",
+})
+#: the name of the program that wrote the file ("Microsoft Office Word"): kept
+_APPLICATION = f"{_EXT}Application"
+#: attributes that name a person, by local name: replaced with a constant
+_PERSON_ATTRS = {"author": "Author", "initials": "A", "userId": ""}
+#: attributes that hold free text, by local name, on any element
+_TEXT_ATTRS = frozenset({"descr", "title", "tooltip", "instr", "displayText"})
+#: element local name -> its attribute that holds free text
+_TEXT_VALUES = {
+    "docVar": "val", "alias": "val", "tblCaption": "val", "tblDescription": "val",
+    "listItem": "value", "docPr": "name", "cNvPr": "name",
+}
 
 
 class DocxHandler(Handler):
@@ -43,12 +68,10 @@ class DocxHandler(Handler):
         assert isinstance(self.raw, (bytes, bytearray))
         doc = docx.Document(io.BytesIO(self.raw))
 
-        # Every XML part: document, headers, footers, footnotes, comments, ...
-        package = doc.part.package
-        for part in package.iter_parts():
+        for part in doc.part.package.iter_parts():
             if isinstance(part, XmlPart):
                 _scrub_element(part.element, scrub)
-            elif _is_word_xml(part):
+            elif _is_xml(part):
                 # Loaded as raw bytes (python-docx has no class for it): parse,
                 # scrub and serialize back.
                 root = parse_xml(part.blob)
@@ -60,60 +83,74 @@ class DocxHandler(Handler):
                 if rel.is_external and rel.target_ref:  # hyperlink targets
                     rel._target = scrub(rel.target_ref)
 
-        props = doc.core_properties
-        for name in _SCRUB_PROPS:
-            value = getattr(props, name, None)
-            if isinstance(value, str) and value.strip():
-                setattr(props, name, scrub(value))
-        for name in _CLEAR_PROPS:
-            if getattr(props, name, None):
-                setattr(props, name, "")
-
         out = io.BytesIO()
         doc.save(out)
         return out.getvalue()
 
 
-def _is_word_xml(part) -> bool:
+def _is_xml(part) -> bool:
     content_type = getattr(part, "content_type", "") or ""
-    return (str(part.partname).endswith(".xml") and "wordprocessingml" in content_type
-            and hasattr(part, "_blob"))
+    return hasattr(part, "_blob") and (
+        content_type.endswith("+xml") or content_type in ("application/xml", "text/xml")
+    )
+
+
+def _local(name: str) -> str:
+    return name.rpartition("}")[2]
 
 
 def _scrub_element(root, scrub: Scrubber) -> None:
-    from docx.oxml.ns import qn  # type: ignore
+    from lxml import etree  # type: ignore
 
-    w_p, w_t, w_del = qn("w:p"), qn("w:t"), qn("w:delText")
+    # The raw text node: python-docx redefines .text on runs and paragraphs,
+    # and setting it there rebuilds the element under the walk.
+    raw = etree._Element.text
     for node in root.iter():
-        for attr in ("author", "initials"):  # comment / tracked-change authors
-            key = qn(f"w:{attr}")
-            if node.get(key):
-                node.set(key, "Author" if attr == "author" else "A")
-    for node in root.iter(qn("w:instrText")):  # field codes, e.g. HYPERLINK "mailto:..."
-        if node.text and node.text.strip():
-            node.text = scrub(node.text)
-    for p in root.iter(w_p):
-        # Only this paragraph's own text nodes; nested paragraphs (text boxes)
-        # are visited on their own.
-        nodes = [t for t in p.iter(w_t) if _owner(t, w_p) is p]
-        _scrub_nodes(nodes, scrub)
-    for t in root.iter(w_del):  # tracked deletions still carry the old text
-        if t.text and t.text.strip():
-            t.text = scrub(t.text)
+        if node.tail and node.tail.strip():
+            node.tail = scrub(node.tail)
+        if not isinstance(node.tag, str):  # a comment or processing instruction
+            if node.text and node.text.strip():
+                node.text = scrub(node.text)
+            continue
+        _scrub_attributes(node, scrub)
+        text = raw.__get__(node)
+        if node.tag in _PARAGRAPHS:
+            # Only this paragraph's own runs; a nested paragraph (text box) is
+            # visited on its own.
+            text_tag = _PARAGRAPHS[node.tag]
+            runs = [t for t in node.iter(text_tag) if _owner(t, node.tag) is node]
+            _scrub_nodes(runs, scrub, raw)
+        elif node.tag in _RUN_TEXT and _owner(node, _RUN_TEXT[node.tag]) is not None:
+            continue  # scrubbed with its paragraph
+        elif node.tag in _CLEAR_ELEMENTS:
+            if text:
+                raw.__set__(node, "")
+        elif text and text.strip() and node.tag != _APPLICATION:
+            raw.__set__(node, scrub(text))
 
 
-def _owner(node, w_p):
-    return next(node.iterancestors(w_p), None)
+def _scrub_attributes(node, scrub: Scrubber) -> None:
+    text_value = _TEXT_VALUES.get(_local(node.tag))
+    for key, value in node.attrib.items():
+        name = _local(key)
+        if name in _PERSON_ATTRS:
+            node.set(key, _PERSON_ATTRS[name])
+        elif (name in _TEXT_ATTRS or name == text_value) and value.strip():
+            node.set(key, scrub(value))
 
 
-def _scrub_nodes(nodes, scrub: Scrubber) -> None:
-    original = "".join(t.text or "" for t in nodes)
+def _owner(node, paragraph_tag: str):
+    return next(node.iterancestors(paragraph_tag), None)
+
+
+def _scrub_nodes(nodes, scrub: Scrubber, raw) -> None:
+    original = "".join(raw.__get__(t) or "" for t in nodes)
     if not original.strip():
         return
     cleaned = scrub(original)
     if cleaned == original:
         return
-    nodes[0].text = cleaned
+    raw.__set__(nodes[0], cleaned)
     nodes[0].set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
     for t in nodes[1:]:
-        t.text = ""
+        raw.__set__(t, "")
