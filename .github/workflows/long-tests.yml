@@ -1,8 +1,13 @@
 name: Long tests
 
-# Too slow for every pull request: the property-based tests with 3,000 random cases each
-# (pull requests run 150, always the same ones). Each run draws new cases, so the search
-# widens week after week. A failure prints a @reproduce_failure line to replay it locally.
+# Too slow or too queue-bound for every pull request:
+# - the property-based tests with 3,000 random cases each (pull requests run 150, always
+#   the same ones). Each run draws new cases, so the search widens week after week. A
+#   failure prints a @reproduce_failure line to replay it locally;
+# - every supported Python on every supported OS, Apple silicon included (CI on main runs
+#   7 of the 16 pairs, on the Intel macOS pool: the arm64 pool can queue for 45 minutes);
+# - the detection gate and the end-to-end tests with the default models on Windows and
+#   macOS (pull requests run them on Linux only).
 on:
   schedule:
     - cron: "37 5 * * 1"
@@ -14,6 +19,11 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+# bash everywhere: on Windows, pwsh only checks the exit code of a step's last command.
+defaults:
+  run:
+    shell: bash
 
 jobs:
   properties-deep:
@@ -38,3 +48,66 @@ jobs:
         run: pytest -q tests/test_properties.py
         env:
           HYPOTHESIS_PROFILE: deep
+
+  test-all:
+    name: test (${{ matrix.os }}, ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest, macos-15-intel]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements/ci.txt
+      - name: Install (with dev extras)
+        run: |
+          pip install --require-hashes -r requirements/ci.txt
+          pip install --no-deps --no-build-isolation -e .
+          pip check  # fails if pyproject.toml needs something the lock lacks
+      - name: Test
+        run: pytest -q
+
+  eval-all:
+    # The default-model gate of ci.yml (eval-shipped), off Linux: the oldest Python on
+    # Windows, the newest on Apple silicon.
+    name: eval gate (default models, ${{ matrix.os }}, ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            python-version: "3.11"
+          - os: macos-latest
+            python-version: "3.14"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements/ci.txt
+      - name: Install (with dev extras and models)
+        run: |
+          pip install --require-hashes -r requirements/ci.txt
+          pip install --no-deps --no-build-isolation -e .
+          pip install --require-hashes --no-deps -r requirements/models.txt
+          pip check  # fails if pyproject.toml needs something the lock lacks
+      - name: Eval gate
+        run: >-
+          python -m tests.eval.run_eval --gate -v
+          --models en=en_core_web_md,fr=fr_core_news_md
+          --thresholds tests/eval/thresholds-md.json
+      - name: End to end with the real models (gateway, hooks)
+        run: pytest -m eval -q tests/e2e
