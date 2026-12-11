@@ -32,7 +32,9 @@ HYPOTHESIS_PROFILE=deep pytest -q tests/test_properties.py
 
 The `Long tests` workflow runs the same every Monday, with new random cases each time; it can also be started by hand
 from the Actions tab. A failure there prints a `@reproduce_failure` line: add it above the failing test to replay the
-case locally.
+case locally. The same workflow runs the tests on every supported Python (3.11 to 3.14) on Linux, Windows and macOS
+(Intel and Apple silicon), and the default-model detection gate and end-to-end tests on Windows and macOS.
+Pull requests and `main` run a subset.
 
 If your virtualenv breaks with `.venv/bin/pytest: bad interpreter` (it points at
 an old folder), recreate it:
