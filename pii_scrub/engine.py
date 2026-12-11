@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from functools import cached_property, lru_cache
 from typing import TypeVar
 
-from . import langguess, nfc, structure, tables
+from . import langguess, nfc, patterns, structure, tables
 from . import models as model_store
 from .config import Config, load_config
 from .mapping import Mapping
@@ -440,31 +440,24 @@ class _Rules:
     """Compiled policy: allow-list terms, deny-list terms, custom patterns."""
 
     allow: list[re.Pattern]
-    match_rules: list[tuple[str, re.Pattern, float]]
+    deny: list[tuple[str, re.Pattern]]
+    custom: list[patterns.Pattern]
 
     @classmethod
     def from_config(cls, config: Config) -> _Rules:
         allow = [_term_re(t) for t in config.allow_list if str(t).strip()]
-        rules = [
-            (entity, _term_re(term), 1.0)
-            for entity, terms in config.deny_list.items()
-            for term in terms if str(term).strip()
-        ]
-        for spec in config.custom_patterns:
-            try:
-                entity = str(spec["entity"]).upper()
-                pattern = re.compile(spec["regex"])
-                score = float(spec.get("score", 1.0))
-            except (KeyError, TypeError, ValueError, re.error) as exc:
-                raise ValueError(
-                    f"Invalid custom_patterns entry {spec!r}: needs `entity` and a valid "
-                    f"`regex` ({exc})"
-                ) from None
-            if not 0 <= score <= 1:  # NaN too
-                raise ValueError(f"Invalid custom_patterns entry {spec!r}: `score` must be "
-                                 "from 0 to 1")
-            rules.append((entity, pattern, score))
-        return cls(allow, rules)
+        deny = [(entity, _term_re(term))
+                for entity, terms in config.deny_list.items()
+                for term in terms if str(term).strip()]
+        custom = []
+        for specs, trusted in ((config.custom_patterns, True),
+                               (config.untrusted_patterns, False)):
+            for spec in specs:
+                try:
+                    custom.append(patterns.compile_pattern(spec, trusted))
+                except ValueError as exc:
+                    raise ValueError(f"Invalid custom_patterns entry {spec!r}: {exc}") from None
+        return cls(allow, deny, custom)
 
     def filter(self, text: str, detections: list[Detection]) -> list[Detection]:
         """Drop detections inside an allowed term.
@@ -489,12 +482,12 @@ class _Rules:
         return out
 
     def match(self, text: str) -> list[Detection]:
-        return [
-            Detection(entity, m.start(), m.end(), score)
-            for entity, rx, score in self.match_rules
-            for m in rx.finditer(text)
-            if m.end() > m.start()
-        ]
+        found = [Detection(entity, m.start(), m.end(), 1.0)
+                 for entity, rx in self.deny
+                 for m in rx.finditer(text) if m.end() > m.start()]
+        found += [Detection(p.entity, s, e, p.score)
+                  for p in self.custom for s, e in patterns.find(p, text)]
+        return found
 
 
 # Name particles and titles: never propagated on their own.

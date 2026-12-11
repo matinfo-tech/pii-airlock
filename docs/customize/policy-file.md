@@ -21,7 +21,9 @@ matches `PROJECT PHOENIX`, `project_phoenix` or `Project-Phoenix`, and a term `H
 `Helene Lefevre`. A term is not found inside a longer word: `Rossi` does not match `Rossini`.
 
 `custom_patterns` hides anything that matches a regular expression. The example hides contract numbers
-like `CT-123456`, under the label `CONTRACT_ID`.
+like `CT-123456`, under the label `CONTRACT_ID`. A pattern is checked when the file is read: one that does not
+compile is reported with its file and line. Each pattern gets 1 second per text; one of yours that cannot finish
+stops the check (a text it could not check is not called clean), so keep patterns simple.
 
 The file takes any setting from the [settings reference](/reference/settings), not just lists.
 
@@ -50,8 +52,10 @@ pii-airlock trust
 Do this again after a `git pull` that changes it. `pii-airlock status` tells you what is currently being ignored.
 Your own rules in `~/.config/pii-airlock/config.yaml` are always trusted.
 
-What counts as "tightening": deny-list terms, custom patterns, `block` and `redact` actions, and the `deny`, `block`
-and `closed` decisions. What counts as "loosening": `allow_list`, `hook_on_error: open`,
-`entity_actions: {PERSON: allow}` and the like. A policy that `init` created, and your own `allow`, `deny` and
+What counts as "tightening": deny-list terms, custom patterns, an action that goes up from the one that applies
+without the project (`allow`, then `tokenize`, `redact`, `block`), and the `deny`, `block` and `closed` decisions.
+What counts as "loosening": `allow_list`, `hook_on_error: open`, `entity_actions: {PERSON: allow}`, or `redact` for a
+type your own file blocks, and the like. A custom pattern from such a project that cannot finish on a text within
+its second is skipped there, rather than stop your checks. A policy that `init` created, and your own `allow`, `deny` and
 `action` edits, are trusted already. A teammate who clones the repo runs `pii-airlock init` too: the shared file then
 applies, but only the tightening part, until they review it and run `pii-airlock trust`.

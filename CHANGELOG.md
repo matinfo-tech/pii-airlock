@@ -66,6 +66,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A repository could turn the hooks off for whoever cloned it: a `.pii-airlock/off` file
+  committed with it paused the project. A pause (`pii-airlock off`) is now kept in your state
+  directory, `~/.local/state/pii-airlock/`, like trust decisions; a file in the project is
+  ignored. A project you paused with an earlier version is guarded again until you run
+  `pii-airlock off` once more.
+- A project you have not trusted could lower your own action for a type: `redact` where your
+  file says `block`. Its actions now apply only when they raise the one that applies without
+  it (`allow`, `tokenize`, `redact`, `block`), so it may also tokenize a type that is allowed
+  by default, such as URLs.
+- A custom pattern that does not compile, from a cloned repository, failed only at detection, on
+  every text, and with `hook_on_error: open` the hooks let each one through unchecked. Patterns
+  are now checked when the settings are read, with the file and line of the wrong one. They
+  run on the `regex` module, which does not get stuck on nested repeats such as `(a+)+$` (2.4
+  seconds on 27 characters before, doubling with each one), and with 1 second per text: one of
+  yours that cannot finish stops the check, one from a project you have not trusted is
+  skipped there.
 - Common secrets left the machine in clear: an AWS secret key with a `/`, a short
   `DB_PASSWORD=hunter22` or `password: s3cr3t!`, `Authorization: Basic` and `Bearer` values, a
   Slack webhook URL, a URL password with `@` in it, PGP private keys, and Slack app, Stripe webhook,

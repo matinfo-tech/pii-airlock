@@ -590,6 +590,9 @@ def status() -> None:
                          f"{entity + ': ' if entity else ''}{', '.join(terms) or '-'}"))
     for pattern in config.custom_patterns:
         typer.echo(_line("info", "Pattern", f"{pattern.get('entity')}  {pattern.get('regex')}"))
+    for pattern in config.untrusted_patterns:
+        typer.echo(_line("info", "Pattern", f"{pattern.get('entity')}  {pattern.get('regex')}  "
+                         "(project, not trusted: skipped on a text it cannot finish)"))
     for entity, what in config.entity_actions.items():
         typer.echo(_line("info", "Action", f"{entity}: {what}"))
     typer.echo(_line("info", "Decide", f"tools: {config.hook_decision} · prompts: "
