@@ -36,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Measured with the new `scripts/bench.py`.
 - The background helper (hook daemon) now starts when a Claude Code session starts, so the first
   prompt no longer waits about 2 seconds for the models to load.
+- The [detection quality](https://pii-airlock.matinfo.tech/reference/detection-quality) page
+  gives the current numbers on the larger test sets, adds secrets and names the model misses,
+  and says what is still missed: surnames alone in a column titled only `Name` or `Nom`.
 
 ### Fixed
 
