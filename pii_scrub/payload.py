@@ -57,6 +57,11 @@ STRUCTURAL_KEYS = frozenset({
 })
 #: Structural keys whose value is a small protocol object, kept whole.
 _PROTOCOL_OBJECTS = frozenset({"cache_control"})
+#: Chat roles whose message ``name`` says who speaks (often a person), unlike the
+#: legacy ``function`` role, where it is the function's name.
+_PARTICIPANT_ROLES = frozenset({"system", "developer", "user", "assistant"})
+#: What OpenAI takes in a participant name: letters, digits, ``_`` and ``-``.
+_NOT_IN_A_NAME = re.compile(r"[^A-Za-z0-9_-]+")
 
 #: Where a tool call or its result holds free-form JSON, by the key of the object
 #: around it (Gemini). Anthropic's is the ``input`` of a ``*tool_use`` block.
@@ -259,6 +264,18 @@ def _json_arguments(text: str, transform: Transform, code: bool = False) -> str:
     return json.dumps(_sweep_data(parsed, transform, code), ensure_ascii=False)
 
 
+def _participant(name: str, transform: Transform) -> str:
+    """Scrub a chat participant's name (``Jean_Dupont``) as the words it stands for.
+
+    A changed name is put back in the shape the API takes: ``<PERSON_1>`` becomes
+    ``PERSON_1``. A name with nothing found is sent as it was."""
+    words = re.sub(r"[_-]", " ", name)
+    scrubbed = transform(words)
+    if scrubbed == words:
+        return name
+    return _NOT_IN_A_NAME.sub("_", scrubbed).strip("_")[:64]
+
+
 def _sweep(value: Any, transform: Transform, code: bool = False,
            holder: str | None = None) -> Any:
     """Scrub every string in a request body, except protocol structure.
@@ -288,6 +305,8 @@ def _sweep(value: Any, transform: Transform, code: bool = False,
     for key, v in value.items():
         if key == tool_data or key in _SCHEMA_DATA_KEYS:
             out[key] = _sweep_data(v, transform, code)
+        elif key == "name" and isinstance(v, str) and value.get("role") in _PARTICIPANT_ROLES:
+            out[key] = _participant(v, transform)
         elif (key in STRUCTURAL_KEYS and not developer_map
               and (not isinstance(v, dict | list) or key in _PROTOCOL_OBJECTS)):
             out[key] = v

@@ -70,6 +70,38 @@ def test_pre_tool_use_flags_bash_pii(monkeypatch, capsys):
     assert "EMAIL_ADDRESS" in hso["permissionDecisionReason"]
 
 
+@pytest.mark.parametrize("tool,command", [
+    ("Bash", "pii-airlock restore answer.txt"),
+    ("Bash", "pii-airlock detect notes.txt"),
+    ("Bash", "cd docs && pii-airlock restore < answer.txt -o out.txt"),
+    ("Bash", "~/.local/bin/pii-airlock detect notes.txt | head"),
+    ("Bash", "uvx pii-airlock restore answer.txt"),
+    ("Bash", "python -m pii_scrub.cli detect notes.txt"),
+    ("bash", "pii-airlock 'restore' answer.txt"),
+    ("powershell", "pii-airlock.exe detect notes.txt"),
+])
+def test_pre_tool_use_denies_commands_that_show_original_values(tool, command, monkeypatch,
+                                                                 capsys):
+    """`restore` and `detect` print the real values: the model must not run them."""
+    out = _run(common.run_pre_tool_use, {"tool_name": tool, "tool_input": {"command": command}},
+               monkeypatch, capsys)
+    hso = json.loads(out)["hookSpecificOutput"]
+    assert hso["permissionDecision"] == "deny"
+    assert "own terminal" in hso["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize("command", [
+    "pii-airlock scrub notes.txt -o notes.scrubbed",
+    "pii-airlock status",
+    "git restore notes.txt",
+    "./detect.sh",
+])
+def test_pre_tool_use_lets_other_commands_through(command, monkeypatch, capsys):
+    out = _run(common.run_pre_tool_use, {"tool_name": "Bash", "tool_input": {"command": command}},
+               monkeypatch, capsys)
+    assert out.strip() == ""
+
+
 def test_pre_tool_use_clean_is_silent(monkeypatch, capsys):
     out = _run(
         common.run_pre_tool_use,

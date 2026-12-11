@@ -19,6 +19,21 @@ from pii_scrub.payload import (
 UP = str.upper
 
 
+def test_openai_participant_name_is_scrubbed_in_the_shape_the_api_takes():
+    """`messages[].name` says who speaks, often a person; the API takes only letters,
+    digits, `_` and `-`. A legacy function message's name is the function's."""
+    def scrub(text: str) -> str:
+        return text.replace("Jean Pierre Dupont", "<PERSON_1>")
+
+    body = {"messages": [
+        {"role": "user", "name": "Jean-Pierre_Dupont", "content": "hello"},
+        {"role": "assistant", "name": "example_assistant", "content": "ok"},
+        {"role": "function", "name": "Jean_Pierre_Dupont", "content": "done"},
+    ]}
+    out = scrub_payload(body, get_adapter("openai"), scrub)["messages"]
+    assert [m["name"] for m in out] == ["PERSON_1", "example_assistant", "Jean_Pierre_Dupont"]
+
+
 def test_openai_request_string_and_parts():
     a = get_adapter("openai")
     body = {

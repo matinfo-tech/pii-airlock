@@ -16,6 +16,7 @@ from __future__ import annotations
 import codecs
 import contextlib
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -328,6 +329,25 @@ def _scan(config: Config, event: dict, texts: list[str], code: list[bool]):
             for r, c in zip(results, flags, strict=True)]
 
 
+# Shell tools (Claude Code's Bash, Copilot's bash and powershell), and the commands of
+# ours that print real values: the model must not run them, whatever the policy says.
+_SHELL_TOOLS = frozenset({"Bash", "bash", "powershell"})
+_SHOWS_VALUES = re.compile(
+    r"\b(?:pii-airlock(?:\.exe)?|pii_scrub\.cli)[\"']?(?:\s+-\S+)*\s+[\"']?(restore|detect)\b"
+)
+
+
+def _shows_values(tool: str, tool_input: dict) -> str | None:
+    """The `restore` or `detect` a shell call would run, if any."""
+    if tool not in _SHELL_TOOLS:
+        return None
+    for text in _collect_strings(tool_input):
+        found = _SHOWS_VALUES.search(text)
+        if found:
+            return found.group(1)
+    return None
+
+
 def run_pre_tool_use() -> None:
     event = _read_event()
     config, config_error = _load_config(event)
@@ -335,6 +355,11 @@ def run_pre_tool_use() -> None:
         return  # project has not opted in (`pii-airlock init`)
     tool = event.get("tool_name", "") or ""
     tool_input = event.get("tool_input", {}) or {}
+    command = _shows_values(tool, tool_input)
+    if command:
+        _decide("deny", f"pii-airlock: `pii-airlock {command}` prints the real values, which "
+                        "would reach the model. Ask the user to run it in their own terminal.")
+        return
     decision = "deny" if config.hook_decision == "deny" else "ask"
 
     try:
@@ -362,8 +387,12 @@ def run_pre_tool_use() -> None:
             decision = "deny"
             reason = (f"pii-airlock: {tool} input blocked by policy (entity_actions) — "
                       f"{_summary(blocked)}. Use a placeholder instead.")
-    # One reply for both harnesses: Claude Code reads the nested object and ignores the
-    # top-level keys (checked against the claude CLI); Copilot reads the top-level ones.
+    _decide(decision, reason)
+
+
+def _decide(decision: str, reason: str) -> None:
+    """A PreToolUse reply. One for both harnesses: Claude Code reads the nested object and
+    ignores the top-level keys (checked against the claude CLI); Copilot reads the others."""
     _emit(
         {
             "permissionDecision": decision,
@@ -446,8 +475,9 @@ data (names, emails, phones, IBANs, client names...) before they leave the machi
 obvious placeholders (Jane Doe, jane@example.com).
 - When a pii-airlock hook asks or blocks, do not work around it (no re-encoding, splitting \
 or paraphrasing the value): tell the user what was flagged and let them decide.
-- To work on a file with personal data, suggest `pii-airlock scrub FILE -o FILE.scrubbed`, \
-work on the copy, then `pii-airlock restore`.
+- To work on a file with personal data, suggest `pii-airlock scrub FILE -o FILE.scrubbed` \
+and work on the copy. `pii-airlock restore` and `detect` print the real values: the user \
+runs them in their own terminal, never you.
 - Never read or print anything under .pii-airlock/maps/ (real values).
 - Do not edit .pii-airlock/config.yaml or run `pii-airlock allow|deny|action|trust|off` \
 unless the user asks."""

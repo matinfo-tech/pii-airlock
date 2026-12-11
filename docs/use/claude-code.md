@@ -74,6 +74,9 @@ does not allow it. For a silent, reversible rewrite use the [gateway](/use/gatew
 
 Every message tells you what type was found (for example "2 emails") but never repeats the value itself.
 
+Claude cannot run `pii-airlock restore` or `pii-airlock detect`: both print the real values, which would then
+reach the model. The hook always blocks them, whatever your settings. Run them in your own terminal.
+
 ### A false alarm?
 
 If pii-airlock flags something that is not personal, such as your company name, tell it once:
