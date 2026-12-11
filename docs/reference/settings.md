@@ -68,7 +68,7 @@ See [Placeholders explained](/customize/placeholders).
 | `hook_decision` | `ask` | Tool calls: `ask` or `deny` |
 | `prompt_decision` | `block` | Prompts: `block` or `warn` |
 | `hook_on_error` | `closed` | If detection fails: `closed` treats input as sensitive, `open` skips the check |
-| `hook_max_file_bytes` | `2000000` | Larger files count as a detection failure |
+| `hook_max_file_bytes` | `2000000` | Larger files count as a detection failure. For a Read of some lines (`offset`, `limit`), the size of those lines counts. |
 | `hook_daemon` | `auto` | Keep models loaded between calls. `off` disables it. |
 | `hook_daemon_idle_minutes` | `30` | Stop the helper after this much idle time |
 | `hook_fallback` | `inprocess` | If the helper is down: load models, or `regex` for fast pattern-only checks that do not find names or places |

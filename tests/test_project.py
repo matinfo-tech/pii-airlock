@@ -43,7 +43,12 @@ def test_pause_resume_and_activation(tmp_path):
 
 def _pre_tool_use(monkeypatch, cwd):
     seen = []
-    monkeypatch.setattr(_common, "_analyze", lambda c, e, texts: seen.extend(texts) or [])
+
+    def analyze(_config, _event, texts):
+        seen.extend(texts)
+        return [], True
+
+    monkeypatch.setattr(_common, "_analyze", analyze)
     event = json.dumps({"tool_name": "Bash", "cwd": str(cwd),
                         "tool_input": {"command": "mail jean@acme.fr"}})
     monkeypatch.setattr("sys.stdin", io.StringIO(event))

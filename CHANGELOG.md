@@ -19,7 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   line per value `scrub` would replace: overlapping findings (`Marie-Claire` and
   `Marie-Claire Dubois-Martin`) are no longer listed twice. It refuses a Word file or a PDF,
   which it would have read as raw bytes, and points to `scrub`.
-
+- A hook message about a command or an edit now shows where the value is: the line, with each
+  value replaced by its type (`--author="[PERSON] <[EMAIL_ADDRESS]>"`). For a file Claude asks
+  to read, only the types are shown, as before.
+- A Read of some lines of a file (`offset`, `limit`) is checked against `hook_max_file_bytes`
+  by the size of those lines, not of the whole file: a few lines of a large log are checked
+  instead of refused. Lines are counted as Read counts them.
 - Long texts are checked much faster and with far less memory: 200 KB in 2.4 seconds instead
   of 11, and a 2 MB file in about 70 seconds and 1.7 GB instead of 3 minutes and 13 GB. With the
   daemon, a 2 MB file no longer runs past its 120-second wait and gets checked a second time in
@@ -30,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With `hook_fallback: regex`, a check made while the background helper was not ready found no
+  names or places, and nothing said so. The hooks now add a note when that happens.
+- A picture or a recording Claude read went to the model unchecked without a word. The hook now
+  says so in a note (it still lets the Read through, as the gateway does).
 - `scrub`, `detect` and `restore` showed a Python traceback for an Excel or PowerPoint file, a
   picture, or a damaged Word file or PDF. They now print one line (`Cannot read book.xlsx: it
   is not UTF-8 text…`), write nothing and exit with code 1. The supported files are listed in
