@@ -16,13 +16,30 @@ notes, comments, charts, custom XML, people and the document properties.
 - Free-text attributes are scrubbed: alt text, tooltips, field instructions,
   document variables, content control names. Ids and style names are kept.
 - External link targets (``mailto:`` ...) are scrubbed.
+
+Files inside the document: an embedded Word file is cleaned the same way, in
+turn, and an HTML or text part that Word merges into the body is scrubbed as
+text. The page preview picture is removed: it shows the page as it was before
+scrubbing. Anything else (a spreadsheet, a picture, an old binary object) cannot
+be read: it is kept as it is and listed in ``unchecked``, so the caller can warn
+or refuse.
 """
 
 from __future__ import annotations
 
 import io
+import zipfile
 
 from .base import Handler, MissingExtra, Scrubber, Tokenizer
+
+DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+#: an embedded Word file nested deeper than this is not opened
+_MAX_DEPTH = 3
+#: nor one that unpacks to more than this (a zip bomb)
+_MAX_UNPACKED = 100 * 2**20
+#: parts merged into the body as text (alt chunks)
+_TEXT_TYPES = ("text/plain", "text/html")
+_THUMBNAIL = "http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail"
 
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _A = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -56,19 +73,29 @@ class DocxHandler(Handler):
     binary_output = True
     out_suffix = ".docx"
 
+    def __init__(self, raw: str | bytes, depth: int = 0) -> None:
+        super().__init__(raw)
+        self.depth = depth
+
     def scrub(self, scrub: Scrubber, tokenize: Tokenizer | None = None) -> bytes:
         try:
             import docx  # type: ignore
-            from docx.opc.part import XmlPart  # type: ignore
-            from docx.oxml import parse_xml  # type: ignore
-            from lxml import etree  # type: ignore
         except ImportError as exc:  # pragma: no cover - depends on install
             raise MissingExtra("docx", "python-docx") from exc
 
         assert isinstance(self.raw, (bytes, bytearray))
-        doc = docx.Document(io.BytesIO(self.raw))
+        return self._clean(docx.Document(io.BytesIO(self.raw)), scrub)
 
-        for part in doc.part.package.iter_parts():
+    def _clean(self, doc, scrub: Scrubber) -> bytes:
+        from docx.opc.part import XmlPart  # type: ignore
+        from docx.oxml import parse_xml  # type: ignore
+        from lxml import etree  # type: ignore
+
+        package = doc.part.package
+        self.unchecked = []
+        for rid in [rid for rid, rel in package.rels.items() if rel.reltype == _THUMBNAIL]:
+            package.rels.pop(rid)
+        for part in package.iter_parts():
             if isinstance(part, XmlPart):
                 _scrub_element(part.element, scrub)
             elif _is_xml(part):
@@ -79,6 +106,8 @@ class DocxHandler(Handler):
                 part._blob = etree.tostring(
                     root, xml_declaration=True, encoding="UTF-8", standalone=True
                 )
+            elif hasattr(part, "_blob"):
+                self._scrub_file(part, scrub)
             for rel in part.rels.values():
                 if rel.is_external and rel.target_ref:  # hyperlink targets
                     rel._target = scrub(rel.target_ref)
@@ -86,6 +115,46 @@ class DocxHandler(Handler):
         out = io.BytesIO()
         doc.save(out)
         return out.getvalue()
+
+    def _scrub_file(self, part, scrub: Scrubber) -> None:
+        """A part that is not XML: a file embedded in the document."""
+        name, content_type = str(part.partname), part.content_type
+        if "font" in content_type:  # embedded fonts hold no text of the document
+            return
+        if content_type.startswith(_TEXT_TYPES):
+            text = _utf8(part.blob)
+            if text is not None:
+                part._blob = scrub(text).encode("utf-8")
+                return
+        elif content_type == DOCX_TYPE:
+            doc = self._open(part.blob)
+            if doc is not None:
+                inner = DocxHandler(part.blob, self.depth + 1)
+                part._blob = inner._clean(doc, scrub)
+                self.unchecked += [(name + where, kind) for where, kind in inner.unchecked]
+                return
+        self.unchecked.append((name, content_type))
+
+    def _open(self, blob: bytes):
+        """An embedded Word file as a document, or None past the limits or if broken."""
+        import docx  # type: ignore
+
+        if self.depth >= _MAX_DEPTH:
+            return None
+        try:
+            with zipfile.ZipFile(io.BytesIO(blob)) as z:
+                if sum(i.file_size for i in z.infolist()) > _MAX_UNPACKED:
+                    return None
+            return docx.Document(io.BytesIO(blob))
+        except Exception:  # a broken file is listed as unchecked, not fatal
+            return None
+
+
+def _utf8(blob: bytes) -> str | None:
+    try:
+        return blob.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def _is_xml(part) -> bool:

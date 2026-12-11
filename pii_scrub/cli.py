@@ -146,15 +146,16 @@ def scrub(
     raw = _read_input(file, handler_cls.reads_binary)
 
     mapping = new_mapping(config)
+    handler = handler_cls(raw)
 
     def run(transform):
-        return handler_cls(raw).scrub(transform, _policy_tokenizer(config, mapping))
+        return handler.scrub(transform, _policy_tokenizer(config, mapping))
 
     try:
         if handler_cls.many_texts and config.analysis_cache_size > 0:
             # Dry run with an identity tokenizer: lists the cells to analyze
             # (header-profiled columns need none) without minting tokens.
-            texts = collect_texts(lambda grab: handler_cls(raw).scrub(grab, lambda _e, v: v))
+            texts = collect_texts(lambda grab: handler.scrub(grab, lambda _e, v: v))
             # One-shot process: hold the whole file's findings, not just the default.
             size = max(config.analysis_cache_size, len(texts) * len(config.languages))
             engine = ScrubEngine(replace(config, analysis_cache_size=size))
@@ -171,6 +172,11 @@ def scrub(
         raise typer.Exit(code=1) from None
 
     _write_output(out, result)
+    if handler.unchecked:
+        names = ", ".join(name.lstrip("/") for name, _type in handler.unchecked)
+        typer.echo(f"Not checked, left as they are: {names}. Pictures and files of other types "
+                   "inside the document cannot be read: check them before you share it.",
+                   err=True)
 
     if not no_map:
         target = map_path or _default_map_path(file)

@@ -57,8 +57,15 @@ Details on where maps live and how they are protected: [Data handling](/referenc
 
 In a Word file, every part is cleaned, not only the text you see: headers and footers, notes, comments, tracked
 changes, charts, image alt text, link targets, custom XML and the document properties. Author, manager and company
-fields are emptied, since a short name there is hard to detect. Embedded files (a spreadsheet or an image inside the
-document) are not cleaned.
+fields are emptied, since a short name there is hard to detect.
+
+Files inside a Word file are handled too:
+
+- A Word file embedded in it is cleaned the same way, and so is HTML or text that Word merges into the body.
+- The page preview picture is removed: it shows the first page as it was before cleaning.
+- Pictures and files of other types (a spreadsheet, an old embedded object) cannot be read. They are left as they
+  are, and `scrub` names them: `Not checked, left as they are: word/embeddings/Sheet1.xlsx`. Check them before
+  you share the file.
 
 ```bash
 pii-airlock scrub report.csv -o report.clean.csv

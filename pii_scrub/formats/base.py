@@ -43,6 +43,9 @@ class Handler:
 
     def __init__(self, raw: str | bytes) -> None:
         self.raw = raw
+        #: (part name, content type) of what scrub() could not read and left as it
+        #: is: a picture, or a file of another type inside a document
+        self.unchecked: list[tuple[str, str]] = []
 
     def scrub(
         self, scrub: Scrubber, tokenize: Tokenizer | None = None

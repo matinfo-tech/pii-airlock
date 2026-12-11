@@ -71,6 +71,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   comment authors, image alt text, document variables and content control names. Every XML
   part of the file is now cleaned with the same rules; names of people (authors, manager,
   company) are emptied or replaced, the program name is kept.
+- Files inside a Word file were not looked at. The gateway, with `binary_parts: scan`, sent a Word
+  file whose embedded document or spreadsheet held personal data, and `scrub` left them in clear.
+  An embedded Word file and HTML merged into the body are now cleaned (and checked by the
+  gateway); the page preview picture, which shows the page before cleaning, is removed. Anything
+  else inside (a spreadsheet, a picture) is named by `scrub` as not checked, and refused by the
+  gateway unless it is a picture.
 
 ## [0.10.0] - 2026-12-10
 
