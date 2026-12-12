@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The docs page [What is pii-airlock?](https://pii-airlock.matinfo.tech/guide/what-is-it) opens "How it works"
+  with a figure: what stays on your machine, what the AI tool sees.
 - `pii-airlock --help` lists the commands by group: working on a text (`scrub`, `restore`,
   `detect`), setting up (`download-models`, `init`, `update`, `uninstall`, `install-hook`),
   checking (`status`, `doctor`), the project (`off`, `on`, `trust`, `allow`, `deny`, `action`),
