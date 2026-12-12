@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `detect --json` prints what was found as a JSON list, for scripts.
 - `doctor` checks the key file (missing, damaged, readable by other users) and whether the
   current project's settings are trusted.
+- `scripts/smoke.py` runs the same checks on any computer after an install, on fake data: each
+  file type, the Claude Code and Copilot hooks with and without the daemon, and the gateway with
+  a fake provider. It needs only Python and pii-airlock, and changes nothing in your setup. See
+  [Check that it works](https://pii-airlock.matinfo.tech/guide/check-it-works). CI runs it too,
+  every week on Windows and macOS.
 
 ### Changed
 
