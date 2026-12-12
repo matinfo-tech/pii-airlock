@@ -1,6 +1,7 @@
 # Check that it works
 
-Three quick tests, from simplest to most complete. None of them needs an AI account.
+Four quick tests, from simplest to most complete, then one that runs every check at once. None of them needs an
+AI account.
 
 ## 1. The built-in health check
 
@@ -87,3 +88,25 @@ still show them. Your provider's dashboard or logs should show placeholders such
 `scrub` kept the mapping (the real values, encrypted) in `.pii-airlock/maps/`; that is how `restore` found it.
 See [Data handling](/reference/data-handling).
 :::
+
+## 5. Run every check at once
+
+The smoke test runs the same checks on any computer, on fake data: files of each kind (text, Markdown, CSV, JSON,
+Word, PDF), the hooks of Claude Code and GitHub Copilot, with and without the background helper, and the gateway
+with a fake provider. It needs only Python and pii-airlock, and changes nothing in your setup: it works in a
+temporary folder, with its own settings, and deletes it at the end.
+
+::: code-group
+```bash [macOS / Linux]
+curl -fsSLO https://raw.githubusercontent.com/matinfo-tech/pii-airlock/main/scripts/smoke.py
+python3 smoke.py
+```
+```powershell [Windows]
+iwr https://raw.githubusercontent.com/matinfo-tech/pii-airlock/main/scripts/smoke.py -OutFile smoke.py
+py smoke.py
+```
+:::
+
+It prints one line per check, `PASS` or `FAIL` with the reason, and a summary such as `25 passed, 0 failed`. It
+takes about a minute. If a check fails, [open an issue](https://github.com/matinfo-tech/pii-airlock/issues) with the
+whole report: it holds only the fake data of the test.

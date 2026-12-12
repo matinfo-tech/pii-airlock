@@ -48,6 +48,10 @@ python3 -m venv .venv
 
 - Releases: bump the version in `pyproject.toml`, `pii_scrub/__init__.py` **and**
   `plugins/pii-airlock/.claude-plugin/plugin.json` (a test checks all three).
+- Before a release, install from `main` on a clean macOS, Linux and Windows machine
+  (`pipx install git+https://github.com/matinfo-tech/pii-airlock@main`), follow the quick
+  start, then run `python scripts/smoke.py` there and compare the reports. CI runs the same
+  script in the end-to-end tests (`tests/e2e/test_smoke_kit.py`), weekly on Windows and macOS.
 - Detection changes: run `python -m tests.eval.run_eval -v` (needs `en_core_web_sm`,
   `fr_core_news_sm`, `de_core_news_sm` and `it_core_news_sm`) and add a labeled case to `tests/eval/corpus.jsonl`; CI gates on it.
   CI also gates the default install, with floors just under its measured numbers:
