@@ -100,11 +100,50 @@ def test_init_reports_ready(monkeypatch, tmp_path):
         install, "_env_export_examples", lambda host, port: ["export OPENAI_BASE_URL=..."]
     )
 
+    monkeypatch.setattr(install, "_model_problem", lambda model: None)
+
     install.init(hooks=False, skip_models=False, host="127.0.0.1", port=8745)
 
     rendered = unstyle("\n".join(text for text, _ in out))
     assert "✨ Done." in rendered and "✓ Guarding" in rendered
     assert "pii-airlock proxy" in rendered
+
+
+def test_init_fails_when_the_models_do_not_load(monkeypatch, tmp_path):
+    # Python 3.15: the models download, but spaCy cannot load them. `init` said "Done" and
+    # every prompt was then blocked.
+    monkeypatch.chdir(tmp_path)
+    out = _capture_echo(monkeypatch)
+    monkeypatch.setattr(
+        install, "_build_config", lambda lang, threshold: _fake_config({"en": "en_model"})
+    )
+    monkeypatch.setattr(install, "_model_installed", lambda model: True)
+    monkeypatch.setattr(install, "_model_problem",
+                        lambda model: "spaCy 3.8 cannot load models on Python 3.15. Reinstall")
+
+    with pytest.raises(typer.Exit) as exc:
+        install.init(hooks=False, skip_models=False, host="127.0.0.1", port=8745)
+
+    assert exc.value.exit_code == 1
+    rendered = unstyle("\n".join(text for text, _ in out))
+    assert "✗ en_model: spaCy 3.8 cannot load models on Python 3.15" in rendered
+    assert "Detection models installed" not in rendered and "✨ Done." not in rendered
+
+
+def test_init_skip_models_does_not_load_them(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    _capture_echo(monkeypatch)
+    monkeypatch.setattr(
+        install, "_build_config", lambda lang, threshold: _fake_config({"en": "en_model"})
+    )
+    monkeypatch.setattr(install, "_model_installed", lambda model: True)
+
+    def _never(model):
+        raise AssertionError("--skip-models must not load a model")
+
+    monkeypatch.setattr(install, "_model_problem", _never)
+
+    install.init(hooks=False, skip_models=True, host="127.0.0.1", port=8745)
 
 
 def test_doctor_exits_nonzero_when_missing_requirements(monkeypatch):

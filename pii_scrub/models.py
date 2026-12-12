@@ -145,10 +145,14 @@ def load_failure(exc: BaseException) -> str:
     py = ".".join(map(str, sys.version_info[:2]))
     what = (f"spaCy {_spacy_version()} cannot load models on Python {py} "
             f"({type(exc).__name__}: {exc}).")
-    if sys.version_info >= (3, 15):  # spaCy 3.8 breaks there (tokenizer OverflowError)
-        return (f"{what} Reinstall pii-airlock on Python 3.14: "
-                "`pipx reinstall --python python3.14 pii-airlock` (downloaded models are kept).")
-    return f"{what} Reinstall pii-airlock (`pipx reinstall pii-airlock`)."
+    from . import install_info
+
+    python = "3.14" if sys.version_info >= (3, 15) else None  # spaCy 3.8 breaks on 3.15
+    command = install_info.reinstall(install_info.detect(), python)
+    how = f": `{install_info.command_text(command)}`" if command else ""
+    if python:
+        return f"{what} Reinstall pii-airlock on Python {python}{how} (downloaded models are kept)."
+    return f"{what} Reinstall pii-airlock{how}."
 
 
 def check(model: str) -> str | None:

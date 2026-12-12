@@ -42,10 +42,11 @@ pipx install --python python3.14 pii-airlock
 ### Names are no longer caught after an upgrade, or every tool call asks
 
 Run `pii-airlock doctor`. If a model under **Models** fails to load on Python 3.15, spaCy cannot run
-there yet:
+there yet. Reinstall on Python 3.14 with the tool you used (the `doctor` line gives the command):
 
 ```bash
-pipx reinstall --python python3.14 pii-airlock
+pipx reinstall --python python3.14 pii-airlock          # pipx
+uv tool install --reinstall --python 3.14 pii-airlock   # uv
 ```
 
 If a model shows `missing`, run `pii-airlock download-models`.

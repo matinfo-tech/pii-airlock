@@ -159,12 +159,42 @@ def test_engine_loads_a_stored_model_by_path(monkeypatch):
     assert seen["models"] == [{"lang_code": "en", "model_name": str(path)}]
 
 
-def test_on_python_315_the_hint_names_an_older_python(monkeypatch):
+def _installed_with(tmp_path, monkeypatch, marker):
+    """Make pii-airlock look installed by the tool that leaves `marker` in its environment."""
+    from pii_scrub import install_info
+
+    (tmp_path / marker).write_text("")
+    found = install_info.detect(tmp_path, editable=False)
+    monkeypatch.setattr(install_info, "detect", lambda: found)
+    monkeypatch.setattr(install_info.os, "name", "posix")
+
+
+def test_on_python_315_the_hint_names_an_older_python(monkeypatch, tmp_path):
+    _installed_with(tmp_path, monkeypatch, "pipx_metadata.json")
     monkeypatch.setattr(models.sys, "version_info", (3, 15, 2, "final", 0))
 
     hint = models.load_failure(OverflowError("Python int too large"))
 
-    assert "Python 3.15" in hint and "pipx reinstall --python python3.14" in hint
+    assert "Python 3.15" in hint and "pipx reinstall --python python3.14 pii-airlock" in hint
+
+
+def test_on_python_315_a_uv_install_gets_a_uv_command(monkeypatch, tmp_path):
+    _installed_with(tmp_path, monkeypatch, "uv-receipt.toml")
+    monkeypatch.setattr(models.sys, "version_info", (3, 15, 2, "final", 0))
+
+    hint = models.load_failure(OverflowError("Python int too large"))
+
+    assert "uv tool install --reinstall --python 3.14 pii-airlock" in hint
+    assert "pipx" not in hint
+
+
+def test_a_load_failure_on_a_supported_python_names_the_right_tool(monkeypatch, tmp_path):
+    _installed_with(tmp_path, monkeypatch, "uv-receipt.toml")
+    monkeypatch.setattr(models.sys, "version_info", (3, 14, 1, "final", 0))
+
+    hint = models.load_failure(ValueError("bad model"))
+
+    assert "uv tool install --reinstall pii-airlock" in hint and "pipx" not in hint
 
 
 def test_check_reports_a_model_that_does_not_load(monkeypatch, tmp_path):
