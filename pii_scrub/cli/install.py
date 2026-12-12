@@ -23,6 +23,13 @@ def _model_installed(model: str) -> bool:
     return models.locate(model) is not None
 
 
+def _model_problem(model: str) -> str | None:
+    """None if `model` loads and runs, else why not (see models.check)."""
+    from .. import models
+
+    return models.check(model)
+
+
 def _download_gliner(model: str) -> None:
     from ..gliner_backend import load_model
 
@@ -123,22 +130,30 @@ def init(
     config = _build_config(None, None)
     models = _configured_models(config)
     missing = [m for m in models if not _model_installed(m)]
-    if not missing:
-        typer.echo(_line("ok", "Detection models installed"), err=True)
-    elif skip_models:
+    if missing and skip_models:
         ok = False
         typer.echo(_line("fail", "Missing models", f"{', '.join(missing)} "
                          "(run `pii-airlock download-models`)"), err=True)
-    else:
+    elif missing:
         try:
             download_models(None)
-            typer.echo(_line("ok", "Detection models installed"), err=True)
         except typer.Exit as exc:
             if exc.exit_code not in (0, None):
                 ok = False
                 typer.echo(_line("fail", "Models",
                                  "setup needs manual completion (`pii-airlock download-models`)"),
                            err=True)
+    if ok:
+        # Installed is not enough: spaCy can fail to load them (Python 3.15), and then every
+        # prompt is blocked. GLiNER loads on first use.
+        problems: list[tuple[str, str]] = []
+        if not skip_models and config.ner_backend != "gliner":
+            problems = [(m, p) for m in models if (p := _model_problem(m))]
+        for model, problem in problems:
+            typer.echo(_line("fail", model, problem), err=True)
+        ok = not problems
+        if ok:
+            typer.echo(_line("ok", "Detection models installed"), err=True)
 
     typer.echo("\n" + _heading("Optional, for chat clients (Cursor, Codex, SDKs)",
                                "the gateway"), err=True)

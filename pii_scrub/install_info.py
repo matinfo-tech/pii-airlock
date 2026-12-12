@@ -12,6 +12,7 @@ Detected from the running environment, without calling any package manager:
 from __future__ import annotations
 
 import json
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -62,6 +63,27 @@ def detect(prefix: Path | None = None, editable: bool | None = None) -> Install:
                        ("uv", "tool", "upgrade", PACKAGE), ("uv", "tool", "uninstall", PACKAGE))
     return Install("pip", "pip", prefix,
                    (*pip, "install", "--upgrade", PACKAGE), (*pip, "uninstall", PACKAGE))
+
+
+def reinstall(install: Install, python: str | None = None) -> tuple[str, ...] | None:
+    """The command that reinstalls pii-airlock with the tool that installed it, on Python
+    `python` ("3.14") when given. None when there is no such command: a Homebrew formula
+    chooses its own Python, and a development checkout is reinstalled by hand."""
+    windows = os.name == "nt"
+    if install.method == "pipx":
+        on = ("--python", python if windows else f"python{python}") if python else ()
+        return ("pipx", "reinstall", *on, PACKAGE)
+    if install.method == "uv":
+        on = ("--python", python) if python else ()
+        return ("uv", "tool", "install", "--reinstall", *on, PACKAGE)
+    if install.method == "homebrew":
+        return None if python else ("brew", "reinstall", PACKAGE)
+    if install.method == "pip":
+        if not python:
+            return (sys.executable, "-m", "pip", "install", "--force-reinstall", PACKAGE)
+        interpreter = ("py", f"-{python}") if windows else (f"python{python}",)
+        return (*interpreter, "-m", "pip", "install", PACKAGE)
+    return None
 
 
 def command_text(command: tuple[str, ...]) -> str:

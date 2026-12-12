@@ -40,15 +40,21 @@ pipx install --python 3.14 pii-airlock
 ```
 :::
 
+::: tip Already use uv?
+One command on every system. uv downloads Python 3.14 if you do not have it:
+`uv tool install --python 3.14 pii-airlock`. Keep `--python 3.14`: `uv python install` alone gives 3.15 (see below).
+:::
+
 Then set up your project with `pii-airlock init`. This installs everything: the command-line tools, the hooks, the
 gateway, and Word and PDF support.
 
 ::: warning Why Python 3.14 on macOS and Windows
 Homebrew's default Python, and the newest one on python.org, is now 3.15. spaCy, which pii-airlock uses to spot
-names, cannot load a model on Python 3.15 yet, so the commands above ask pipx for 3.14. On Linux the system Python
-(3.12 on Ubuntu 24.04, 3.13 on Debian 13) works as is. If you already installed on 3.15 and `pii-airlock doctor`
-reports `model load` as failed, reinstall on 3.14: `pipx reinstall --python python3.14 pii-airlock`. Your
-downloaded models are kept.
+names, cannot load a model on Python 3.15 yet, so the commands above ask for 3.14. On Linux the system Python
+(3.12 on Ubuntu 24.04, 3.13 on Debian 13) works as is. If you installed on 3.15, `pii-airlock init` and
+`pii-airlock doctor` say the models cannot load and give the command that reinstalls on 3.14 with the tool you
+used, such as `pipx reinstall --python python3.14 pii-airlock` or
+`uv tool install --reinstall --python 3.14 pii-airlock`. Your downloaded models are kept.
 :::
 
 ::: tip Intel Mac

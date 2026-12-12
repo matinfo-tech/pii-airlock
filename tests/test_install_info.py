@@ -48,3 +48,51 @@ def test_version_comparison():
 def test_command_text_quotes_paths_with_spaces():
     assert install_info.command_text(("/My Python/python", "-m", "pip")) == (
         "'/My Python/python' -m pip")
+
+
+_METHODS = ("pipx", "uv", "homebrew", "pip", "dev")
+
+
+def _installs(tmp_path):
+    """One install per method. Made before `os.name` is patched: pathlib reads it."""
+    markers = {"pipx": "pipx_metadata.json", "uv": "uv-receipt.toml"}
+    found = {}
+    for method in _METHODS:
+        prefix = tmp_path / ("Cellar" if method == "homebrew" else method)
+        prefix.mkdir()
+        if method in markers:
+            (prefix / markers[method]).write_text("")
+        found[method] = install_info.detect(prefix, editable=method == "dev")
+    return found
+
+
+def _reinstall_all(tmp_path, monkeypatch, system, python=None):
+    installs = _installs(tmp_path)
+    monkeypatch.setattr(install_info.os, "name", system)
+    return {method: install_info.reinstall(found, python) for method, found in installs.items()}
+
+
+def test_reinstall_uses_the_tool_that_installed_it(tmp_path, monkeypatch):
+    assert _reinstall_all(tmp_path, monkeypatch, "posix") == {
+        "pipx": ("pipx", "reinstall", "pii-airlock"),
+        "uv": ("uv", "tool", "install", "--reinstall", "pii-airlock"),
+        "homebrew": ("brew", "reinstall", "pii-airlock"),
+        "pip": (sys.executable, "-m", "pip", "install", "--force-reinstall", "pii-airlock"),
+        "dev": None,
+    }
+
+
+def test_reinstall_on_another_python(tmp_path, monkeypatch):
+    assert _reinstall_all(tmp_path, monkeypatch, "posix", "3.14") == {
+        "pipx": ("pipx", "reinstall", "--python", "python3.14", "pii-airlock"),
+        "uv": ("uv", "tool", "install", "--reinstall", "--python", "3.14", "pii-airlock"),
+        "homebrew": None,  # the formula chooses its Python
+        "pip": ("python3.14", "-m", "pip", "install", "pii-airlock"),
+        "dev": None,
+    }
+
+
+def test_reinstall_on_another_python_on_windows(tmp_path, monkeypatch):
+    found = _reinstall_all(tmp_path, monkeypatch, "nt", "3.14")
+    assert found["pipx"] == ("pipx", "reinstall", "--python", "3.14", "pii-airlock")
+    assert found["pip"] == ("py", "-3.14", "-m", "pip", "install", "pii-airlock")

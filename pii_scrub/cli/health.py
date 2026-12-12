@@ -11,7 +11,7 @@ import typer
 from ..config import Config, load_config
 from ..mapping import Mapping
 from .common import _heading, _headline, _line, _version_line, app
-from .install import _configured_models, _model_installed
+from .install import _configured_models, _model_installed, _model_problem
 
 
 def _config_or_error() -> tuple[Config, str | None]:
@@ -21,13 +21,6 @@ def _config_or_error() -> tuple[Config, str | None]:
         return load_config(), None
     except ValueError as exc:
         return Config(), str(exc)
-
-
-def _model_problem(model: str) -> str | None:
-    """None if `model` loads and runs, else why not (see models.check)."""
-    from .. import models
-
-    return models.check(model)
 
 
 def _missing_proxy_deps() -> list[str]:

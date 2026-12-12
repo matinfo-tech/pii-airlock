@@ -84,7 +84,8 @@ Python 3.11 to 3.14 is required:
 - **3.10** reached its end of life in October 2026 and gets no security fixes; 0.9.2 is the last release that runs on
   it. Ubuntu 22.04 ships 3.10: install with a newer Python that uv downloads for you,
   `uv tool install --python 3.13 pii-airlock`.
-- **3.15**: spaCy cannot load a model there yet (`pipx install --python python3.14 pii-airlock`).
+- **3.15**: spaCy cannot load a model there yet (`pipx install --python python3.14 pii-airlock`, or
+  `uv tool install --python 3.14 pii-airlock`). `pii-airlock init` stops there with the command to reinstall.
 
 On macOS, Apple Silicon is the platform that needs nothing more. `cryptography`, which encrypts the saved mappings,
 removed Intel (x86_64) macOS support in version 49.0 and publishes only Apple Silicon (arm64) files for macOS. On an

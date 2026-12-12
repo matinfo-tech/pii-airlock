@@ -46,6 +46,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On Python 3.15, where spaCy cannot load a model, `pii-airlock init` said "Done" and every prompt was then
+  blocked. `init` now loads each model and stops with the reason and the command to reinstall on 3.14. That
+  command, in `init`, `doctor` and the hooks, now matches how pii-airlock was installed (pipx, uv, Homebrew or
+  pip); it always named pipx. The install page adds a uv command, `uv tool install --python 3.14 pii-airlock`.
 - `scrub` on a CSV or JSON file changed more than the personal data. A JSON file was always re-indented, its
   escapes decoded (`é`, `\/`), its numbers rewritten (`1.10` became `1.1`, `1e3` became `1000.0`) and its
   final line break dropped. A CSV file got CRLF line endings and lost quotes it did not need, and a file with
