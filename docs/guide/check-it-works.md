@@ -16,9 +16,11 @@ a `·` is information only.
 ```text
 ✨ Everything is ready.
 
-  ✓ pii-airlock 0.10.0  (pipx, /Users/you/.local/pipx/venvs/pii-airlock)
+  ✓ pii-airlock 1.0.0  (pipx, /Users/you/.local/pipx/venvs/pii-airlock)
   ✓ Python 3.13.13  (/Users/you/.local/pipx/venvs/pii-airlock/bin/python)
   · Settings: defaults (no /Users/you/.config/pii-airlock/config.yaml)
+  · Key: none yet, made on first use (/Users/you/.local/state/pii-airlock/token.key)
+  ✓ Fallback: inprocess
   ✓ Gateway: ready
   ✓ Mapping self-test
 
