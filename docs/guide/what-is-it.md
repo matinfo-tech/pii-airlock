@@ -9,6 +9,8 @@ Think of it as an airlock: personal details cannot pass through it in the clear.
 
 ## How it works
 
+<AirlockFigure />
+
 1. **You write** your question as usual.
 2. **pii-airlock finds** names, emails, phone numbers, bank numbers, secret keys and similar items.
 3. **It swaps each one** for a placeholder, for example `<PERSON_482913>`.
