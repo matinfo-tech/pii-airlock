@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-12
+
+The first stable release. Upgrading is recommended: it fixes more cases where personal data or
+secrets left the machine in clear, and cases where a repository you cloned could weaken your
+protection (see Security). Detection is measured on labeled texts and gated in CI on Linux,
+macOS and Windows; the numbers and the known limits are on the
+[Detection quality](https://pii-airlock.matinfo.tech/reference/detection-quality) page. It needs
+Python 3.11 to 3.14.
+
 ### Added
 
 - `detect --json` prints what was found as a JSON list, for scripts.
@@ -789,7 +798,8 @@ then, your installed models stand in. On Python 3.15, reinstall on 3.14 first:
   `install-hook`.
 - Config override chain: bundled defaults → user → project → CLI flags.
 
-[Unreleased]: https://github.com/matinfo-tech/pii-airlock/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/matinfo-tech/pii-airlock/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/matinfo-tech/pii-airlock/compare/v0.10.0...v1.0.0
 [0.10.0]: https://github.com/matinfo-tech/pii-airlock/compare/v0.9.2...v0.10.0
 [0.9.2]: https://github.com/matinfo-tech/pii-airlock/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/matinfo-tech/pii-airlock/compare/v0.9.0...v0.9.1
