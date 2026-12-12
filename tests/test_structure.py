@@ -19,6 +19,7 @@ from pii_scrub.engine import ScrubEngine
 from pii_scrub.structure import is_identifier, refine, technical_spans, widen_name
 from pii_scrub.trust import tighten_only
 from tests.eval.run_eval import DEV_CORPUS
+from tests.timing import runs_within
 
 
 def _covered(text: str, token: str) -> bool:
@@ -319,12 +320,8 @@ def test_ip_addresses_and_versions_are_not_rewritten(text):
                                   "a=", "*.", ".a", "a@", "a>", "a(", "A-a", "a.b-", "//", "a1"])
 def test_scanning_a_long_run_takes_linear_time(unit):
     """A pattern that rescans from every position takes minutes on 100,000 characters."""
-    import time
-
     text = unit * (100_000 // len(unit))
-    start = time.perf_counter()
-    technical_spans(text)
-    assert time.perf_counter() - start < 2.0
+    assert runs_within(2.0, lambda: technical_spans(text))
 
 
 def test_underscored_view_spaces_out_file_names_that_may_hold_a_name():

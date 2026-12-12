@@ -3,6 +3,7 @@
 import pytest
 
 from pii_scrub.recognizers import detect_builtin
+from tests.timing import runs_within
 
 
 def _found(text):
@@ -322,10 +323,7 @@ _QUERY = "https://x.test/p?" + "&".join(f"k{i}=v{i}" for i in range(9000))
 
 @pytest.mark.parametrize("text", ["a=" * 50_000, "k:" * 50_000, _QUERY])
 def test_the_secret_scan_stays_linear_on_a_long_line(text):
-    import time
-
     from pii_scrub.recognizers import secret_assignments
 
-    start = time.perf_counter()
-    secret_assignments(text)
-    assert time.perf_counter() - start < 1.0  # about 20 ms; a quadratic scan takes seconds
+    # About 20 ms; a quadratic scan takes seconds.
+    assert runs_within(1.0, lambda: secret_assignments(text))
