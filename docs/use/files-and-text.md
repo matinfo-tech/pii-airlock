@@ -53,15 +53,20 @@ The extension picks how a file is read (`--format` forces one):
 
 | Extension | Read as | Notes |
 |---|---|---|
-| `.csv`, `.tsv` | Table | A column title (`Nom`, `email`) types the values below it. |
-| `.json` | JSON | Whole numbers of 7 digits or more are checked with their key (`"phone": 33612345678`); one found to be personal becomes a placeholder string. |
+| `.csv`, `.tsv` | Table | A column title (`Nom`, `email`) types the values below it. Comma, semicolon, tab or vertical bar: the file's own delimiter is used. |
+| `.json` | JSON | Every string and key is checked. Whole numbers of 7 digits or more are checked with their key (`"phone": 33612345678`); one found to be personal becomes a placeholder string, and comes back from `restore` as a string. |
 | `.docx` | Word | Changed paragraphs lose inline formatting such as a bold word in the middle. |
 | `.pdf` | PDF | Text only. You get cleaned text, not a new PDF. |
 | Any other (`.txt`, `.md`, `.log`…), or standard input | UTF-8 text | |
 
+A cleaned CSV, JSON or text file is the original with only the personal values replaced. Its layout, quotes,
+escapes, numbers and line endings are kept, so a diff shows only what was cleaned. `restore` gives the file back
+exactly, with two exceptions in JSON: a value written with escapes (`Gen\u00e8ve`) comes back written plainly
+(`Genève`), and a personal number comes back as a string.
+
 Other binary files (Excel `.xlsx`, PowerPoint `.pptx`, pictures, old `.doc`) are not supported. `scrub` stops
 with one line, such as `Cannot read book.xlsx: it is not UTF-8 text…`, writes nothing and exits with code 1. So
-does a Word file or PDF that is damaged, or another format renamed. Export a spreadsheet as CSV first.
+does a Word file, PDF or JSON file that is damaged, or another format renamed. Export a spreadsheet as CSV first.
 
 In a Word file, every part is cleaned, not only the text you see: headers and footers, notes, comments, tracked
 changes, charts, image alt text, link targets, custom XML and the document properties. Author, manager and company

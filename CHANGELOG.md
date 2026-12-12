@@ -46,6 +46,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `scrub` on a CSV or JSON file changed more than the personal data. A JSON file was always re-indented, its
+  escapes decoded (`é`, `\/`), its numbers rewritten (`1.10` became `1.1`, `1e3` became `1000.0`) and its
+  final line break dropped. A CSV file got CRLF line endings and lost quotes it did not need, and a file with
+  `;` or tabs was read as one column, so a whole row went to the model as one text (`Paul` was left in clear in
+  `2;Paul Lefort;Nantes;ok`). Each file is now edited in place: only the replaced values change, and its own
+  delimiter is used. Text files keep their line endings too (on Windows, `scrub -o` wrote CRLF). A damaged JSON
+  file stops with one line (`Cannot read data.json: it is not valid JSON (line 1, column 7)`) instead of a
+  traceback.
 - Surnames in a table column titled only `Name` or `Nom` were left to the model, which misses most
   surnames written alone: in `id,Nom,Ville` with 10 surnames, 8 were sent in clear. Such a column
   counted only next to an e-mail, phone or address column. It now also counts when every cell

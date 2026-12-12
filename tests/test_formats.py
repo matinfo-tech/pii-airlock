@@ -60,6 +60,42 @@ def test_json_handler_scrubs_keys():
     assert out == {"<PERSON_1>": {"role": "admin"}}
 
 
+def test_json_handler_changes_only_the_values_it_replaces():
+    raw = ('{\n    "name": "Jean",\t"city": "Gen\\u00e8ve",\n    "url": "https:\\/\\/x.ch",\n'
+           '    "price": 1.10, "big": 1e3, "phone": 33612345678,\n    "tags": [ "Jean" ]\n}\n')
+    from tests.test_numbers import fake_scrub as scrub  # names and phone numbers
+
+    assert JsonHandler(raw).scrub(scrub) == raw.replace('"Jean"', '"<PERSON_1>"').replace(
+        "33612345678", '"<PHONE_NUMBER_1>"')
+
+
+def test_json_handler_keeps_an_escaped_file_escaped():
+    out = JsonHandler('{"who": "Jos\\u00e9 Jean"}').scrub(fake_scrub)
+    assert out == '{"who": "Jos\\u00e9 <PERSON_1>"}'
+    assert JsonHandler('{"who": "José Jean"}').scrub(fake_scrub) == '{"who": "José <PERSON_1>"}'
+
+
+def test_json_handler_refuses_a_broken_file_without_quoting_it():
+    from pii_scrub.formats import Unreadable
+
+    with pytest.raises(Unreadable) as err:
+        JsonHandler('{"name": "Jean Dupont", "x": ').scrub(fake_scrub)
+    assert "Jean" not in str(err.value) and "line 1" in str(err.value)
+
+
+@pytest.mark.parametrize("raw,expected", [
+    # The delimiter of the file, not always a comma.
+    ('nom;ville\n"Jean";Paris\n', 'nom;ville\n"<PERSON_1>";Paris\n'),
+    ("nom\tville\nJean\tParis\n", "nom\tville\n<PERSON_1>\tParis\n"),
+    # Line endings and quotes as they were; a cell is quoted only when it must be.
+    ('a,b\r\n"x",Jean\r\n', 'a,b\r\n"x",<PERSON_1>\r\n'),
+    ('a,b\n"Jean, Paul",y\n', 'a,b\n"<PERSON_1>, Paul",y\n'),
+    ("a,b\nJean,y", "a,b\n<PERSON_1>,y"),
+], ids=["semicolons", "tabs", "crlf-quotes", "quoted-delimiter", "no-final-newline"])
+def test_csv_handler_changes_only_the_cells_it_replaces(raw, expected):
+    assert CsvHandler(raw).scrub(fake_scrub) == expected
+
+
 def test_docx_handler_covers_headers_tables_hyperlinks_and_metadata():
     import io
 
@@ -106,7 +142,7 @@ def test_csv_pii_columns_tokenized_by_header():
     assert lines[0] == "id,Nom,Téléphone,notes"  # header kept
     assert lines[1] == "1,<PERSON_1>,<PHONE_NUMBER_1>,ok"
     assert lines[2].startswith("2,<PERSON_2>,,")
-    assert m.restore(out).replace("\r\n", "\n") == raw
+    assert m.restore(out) == raw
 
 
 def test_csv_without_tokenizer_scrubs_cells():

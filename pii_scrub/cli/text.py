@@ -38,7 +38,11 @@ def _read_input(file: Path | None, binary: bool) -> str | bytes:
     try:
         if file is None:
             return sys.stdin.buffer.read() if binary else sys.stdin.read()
-        return file.read_bytes() if binary else file.read_text(encoding="utf-8")
+        if binary:
+            return file.read_bytes()
+        # newline="": the line endings as they are ("\r\n" stays), so the output keeps them
+        with file.open(encoding="utf-8", newline="") as fh:
+            return fh.read()
     except UnicodeDecodeError:
         _cannot_read(file, "it is not UTF-8 text. `scrub` reads .docx and .pdf files, and "
                            "any other file as UTF-8 text (.txt, .md, .csv, .tsv, .json...)")
@@ -60,7 +64,8 @@ def _write_output(out: Path | None, data: str | bytes) -> None:
     if isinstance(data, bytes):
         out.write_bytes(data)
     else:
-        out.write_text(data, encoding="utf-8")
+        with out.open("w", encoding="utf-8", newline="") as fh:  # no "\r\n" added on Windows
+            fh.write(data)
     typer.echo(f"Wrote {out}", err=True)
 
 
