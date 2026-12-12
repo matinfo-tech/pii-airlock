@@ -21,3 +21,15 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+  # The docs site's build tools (VitePress, Vite). Nothing here ships in the package, but a
+  # flaw in the dev server reaches a contributor running `npm run dev`.
+  - package-ecosystem: npm
+    directory: "/docs"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      docs-deps:
+        patterns: ["*"]
