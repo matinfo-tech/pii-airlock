@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in `pii-airlock proxy --show-messages` displays scrubbed outgoing and restored incoming message text
+  on stderr, with a startup privacy warning. Off by default and never saved in configuration; no automatic
+  message file logging. Restored text may expose personal data, and redirected console output can persist it.
+
+### Fixed
+
+- The gateway restores SSE streams whose CRLF line endings are split across network chunks, and
+  accepts CR-only line endings. Successful `POST …/responses` replies (including Codex) normalize
+  SSE content types and use SSE when the client requested it but the upstream labels the response
+  as plain text, octet-stream, or omits its content type. JSON replies are unchanged.
+- Streaming mappings are deleted even if closing the upstream response fails. Gateway access
+  logging is now explicitly disabled.
+
 ## [1.2.1] - 2026-12-18
 
 Hooks no longer restart the hook daemon on every call when it does not stay up, and the daemon log

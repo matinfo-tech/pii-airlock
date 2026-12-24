@@ -21,6 +21,40 @@ for them. If a model cannot load, it says why and stops instead of starting.
 Seeing `missing httpx / starlette / uvicorn`? You installed without the gateway part.
 Run `pipx reinstall pii-airlock`.
 
+### Inspect message text (opt-in)
+
+The gateway does not log request/response bodies or message text by default. To display message text for
+**this run only**:
+
+```bash
+pii-airlock proxy --show-messages
+```
+
+Message display is **off by default**, is never saved in configuration, and prints a startup privacy warning
+when enabled.
+
+::: warning Sensitive console output
+This writes scrubbed outgoing message text and **restored incoming message text** to standard error (`stderr`).
+Restored incoming text may expose personal data; text itself can still be sensitive even after scrubbing.
+**Do not share this output.** No message log file is created automatically, but redirecting stderr or recording
+terminal output can save sensitive text to disk.
+:::
+
+Each entry is a JSON-quoted string on one labeled line. Control characters are JSON-escaped, for example:
+
+```text
+[pii-airlock] openai outgoing scrubbed: "Hello <PERSON_093117>."
+[pii-airlock] openai incoming restored: "Hello Alex Example.\nHow can I help?"
+```
+
+Only message text is displayed, not whole request/response bodies, HTTP headers, protocol credentials,
+signatures, encrypted fields or binary attachments. Unknown/passthrough requests and unparsed responses are
+not displayed.
+
+For SSE streams, restored text fragments/events are printed as they are forwarded, including final flushed
+tails, without buffering the whole stream for display. Final summary text may appear again if the upstream
+includes it.
+
 ## 2. Point your tool at it
 
 Each provider has its own address under the gateway.
@@ -161,6 +195,12 @@ a name in them is cleaned, but `https://example.com/logo.png` or "Executes a bas
 Gemini streaming without `alt=sse` is buffered and restored as one response instead of streamed live.
 Pass `alt=sse` if your client supports it.
 
+**Streaming compatibility.** SSE streams accept LF, CRLF and CR line endings, even when a CRLF pair is
+split across network chunks. For successful (`200`) `POST …/responses` replies, including Codex, the gateway
+also normalizes the SSE content type. If the client requests `text/event-stream` in its `Accept` header,
+a missing content type, `application/octet-stream` or `text/plain` is treated as SSE on that endpoint.
+JSON replies and other response types are not reclassified by this fallback.
+
 **Tool traffic.** Tool results and function outputs (where file contents and command output live) and
 tool-call arguments are cleaned on the way out. Tool-call arguments the model writes are restored on the way back.
 This is what makes the gateway cover the tool output that [hooks cannot see](/use/claude-code#what-hooks-cannot-see).
@@ -169,10 +209,13 @@ This is what makes the gateway cover the tool output that [hooks cannot see](/us
 
 - No TLS interception: your client speaks plain HTTP to `localhost`, and the gateway makes the real HTTPS call.
   It listens on `127.0.0.1` by default.
-- Authentication headers pass through untouched. Request headers and bodies are never logged
-  (the server runs at log level `warning`, so not even request lines are logged).
-- Each request gets a fresh mapping **in memory**. The gateway writes no personal data to disk.
-  The only thing it stores is the [token key](/customize/placeholders).
+- Authentication headers pass through untouched. Request/response bodies and message text are not logged
+  by default (the server runs at log level `warning`, with access logging disabled). The explicit
+  [`--show-messages` opt-in](#inspect-message-text-opt-in) displays scrubbed outgoing and restored incoming
+  message text only; whole bodies and headers are still excluded.
+- Each request gets a fresh mapping **in memory by default**. With that backend, only the
+  [token key](/customize/placeholders) is stored. Message display adds no automatic file logging, but capturing
+  or redirecting stderr can persist personal data.
 - Detection is serialized with a lock, so simultaneous requests share the engine safely.
 
 **Refusals fail closed.** A body the gateway cannot clean (unknown endpoint, or not JSON) is refused with 403 or 400.

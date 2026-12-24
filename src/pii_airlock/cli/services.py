@@ -20,6 +20,11 @@ def proxy(
         None, "--anthropic-url", help="Override Anthropic upstream."
     ),
     gemini_url: str | None = typer.Option(None, "--gemini-url", help="Override Gemini upstream."),
+    show_messages: bool = typer.Option(
+        False, "--show-messages",
+        help="Show scrubbed outgoing and restored incoming message text on stderr. "
+        "Restored incoming text may expose personal data.",
+    ),
 ) -> None:
     """Run the local privacy gateway (reverse proxy: scrub out, restore in).
 
@@ -50,7 +55,13 @@ def proxy(
                f"http://{host}:{port}/gemini", err=True)
     typer.echo("Loading the models; the port opens when they are ready.", err=True)
     try:
-        run(host=host, port=port, upstreams=upstreams or None, engine=ScrubEngine(config))
+        run(
+            host=host,
+            port=port,
+            upstreams=upstreams or None,
+            engine=ScrubEngine(config),
+            show_messages=show_messages,
+        )
     except AirlockError as exc:  # a model that cannot load, a missing package
         typer.echo(f"pii-airlock: {exc}", err=True)
         raise typer.Exit(code=1) from None

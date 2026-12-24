@@ -14,11 +14,30 @@ When you clean something with `scrub`, the mapping (also called the map) pairs e
   email or upload such a file. This repository's `.gitignore` also excludes `*.pii-map.json` and `*.pii-map.*`.
 - Delete mappings when you are done. Use `--no-map` if you will never need to restore.
 
-The **gateway** keeps its mapping in memory only and forgets it after each response. It writes no personal
-data to disk.
+By default, the **gateway** keeps its mapping in memory only and forgets it after each response. With this
+backend it writes no personal data to disk itself. Optional mapping storage is described below; capturing
+opt-in message display can also persist personal data.
 
 The **Python API** keeps mappings in your program's memory. `Mapping.to_dict()` gives you the real values in
 clear, to store as you choose: see [Use it from Python](/use/python-library#keep-a-mapping-for-later).
+
+## Optional gateway message display
+
+The gateway does not log request/response bodies or message text by default. `pii-airlock proxy --show-messages`
+is an explicit exception for message text: it prints a startup privacy warning, then scrubbed outgoing and
+restored incoming message text to standard error (`stderr`). It is off by default, applies only to that run,
+and is never saved in configuration.
+
+::: warning Sensitive console output
+**Restored incoming text may expose personal data.** Text itself can still be sensitive even after scrubbing.
+Do not share this output. pii-airlock creates no message log file automatically, but stderr redirection,
+console capture or terminal recordings can save sensitive text to disk.
+:::
+
+Only message text is displayed, not whole request/response bodies, HTTP headers, protocol credentials,
+signatures, encrypted fields or binary attachments. Unknown/passthrough requests and unparsed responses are
+not displayed. See [Gateway message display](/use/gateway#inspect-message-text-opt-in) for the labeled,
+JSON-quoted format and streaming behavior.
 
 ## The key
 

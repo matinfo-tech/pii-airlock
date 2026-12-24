@@ -11,7 +11,8 @@ client never knows the difference.
 No TLS interception: the client connects to this local plaintext endpoint, and
 the proxy makes the real HTTPS call upstream. Auth headers pass through verbatim
 and are never logged. A fresh mapping object is used per request (with a
-configurable backend).
+configurable backend). Message text is only printed when ``show_messages`` is
+explicitly enabled; restored incoming text can contain personal data.
 
 Fail closed: a request body the proxy cannot scrub (unknown endpoint, or not
 valid JSON) is refused rather than forwarded, unless its path matches one of
@@ -21,7 +22,9 @@ the configured ``passthrough_paths``.
 from __future__ import annotations
 
 import json
+import sys
 from collections import Counter
+from collections.abc import Iterator
 from pathlib import Path
 
 from . import binary
@@ -35,6 +38,7 @@ from .payload import (
     get_adapter,
     restore_sse_event,
     scrub_payload,
+    split_sse_event,
 )
 from .token_key import token_key
 
@@ -48,6 +52,55 @@ DEFAULT_UPSTREAMS: dict[str, str] = {
 # Request/response headers we must not forward verbatim (hop-by-hop or recomputed).
 _DROP_REQUEST_HEADERS = {"host", "content-length", "accept-encoding", "connection"}
 _DROP_RESPONSE_HEADERS = {"content-length", "content-encoding", "transfer-encoding", "connection"}
+
+# Locate message text without dumping payloads, protocol credentials or attachments.
+_MESSAGE_FIELDS = frozenset({
+    "messages", "input", "prompt", "system", "instructions", "contents",
+    "systemInstruction", "system_instruction", "choices", "message", "delta", "content",
+    "text", "completion", "candidates", "parts", "output", "response", "item", "part", "refusal",
+})
+
+
+def _console_line(text: str) -> None:
+    try:
+        print(text, file=sys.stderr, flush=True)
+    except (OSError, ValueError):
+        pass  # A closed diagnostic console must not interrupt forwarding or cleanup.
+
+
+def _message_texts(value: object) -> Iterator[str]:
+    if isinstance(value, str):
+        if value:
+            yield value
+    elif isinstance(value, list):
+        for item in value:
+            yield from _message_texts(item)
+    elif isinstance(value, dict):
+        if value.get("type") in ("thinking", "redacted_thinking"):
+            return
+        for field, item in value.items():
+            if field in _MESSAGE_FIELDS:
+                yield from _message_texts(item)
+
+
+def _show_messages(provider: str, direction: str, value: object) -> None:
+    for text in _message_texts(value):
+        # Quoting keeps newlines and terminal escape sequences out of console control flow.
+        quoted = json.dumps(text, ensure_ascii=False)
+        _console_line(f"[pii-airlock] {provider} {direction}: {quoted}")
+
+
+def _show_sse_messages(provider: str, events: str) -> None:
+    for block in events.split("\n\n"):
+        _, data = split_sse_event(block)
+        if data is None or data.strip() == "[DONE]":
+            continue
+        try:
+            value = json.loads(data)
+        except ValueError:
+            continue
+        if isinstance(value, dict):
+            _show_messages(provider, "incoming restored", value)
 
 
 def _require_deps():
@@ -64,6 +117,22 @@ def _require_deps():
 
 def _is_generation_endpoint(adapter, path: str) -> bool:
     return any(frag in path for frag in adapter.request_endpoints)
+
+
+def _normalize_sse_headers(response) -> None:
+    """Recognize successful Responses streams with nonstandard content types."""
+    request = response.request
+    if not (request.method == "POST" and request.url.path.rstrip("/").endswith("/responses")
+            and response.status_code == 200):
+        return
+    content_type = response.headers.get("content-type", "")
+    mime = content_type.partition(";")[0].strip().lower()
+    if mime == "text/event-stream":
+        if not content_type.startswith("text/event-stream"):
+            response.headers["content-type"] = "text/event-stream"
+    elif mime in {"", "application/octet-stream", "text/plain"} and (
+            "text/event-stream" in request.headers.get("accept", "").lower()):
+        response.headers["content-type"] = "text/event-stream"
 
 
 def _scrub_request(engine, payload: dict, adapter, mapping) -> dict:
@@ -110,11 +179,14 @@ def build_app(
     engine=None,
     client=None,
     mapping_store=None,
+    *,
+    show_messages: bool = False,
 ):
     """Build the Starlette ASGI app for the gateway.
 
     `engine` and `client` may be injected for testing; otherwise a real
-    ScrubEngine and httpx.AsyncClient are created.
+    ScrubEngine and httpx.AsyncClient are created. `show_messages` opts into
+    sensitive message text on stderr; HTTP headers and whole payloads are not printed.
     """
     _require_deps()
     import httpx
@@ -126,6 +198,11 @@ def build_app(
 
     from .engine import ScrubEngine
 
+    if show_messages:
+        _console_line(
+            "pii-airlock: --show-messages enabled. Restored incoming messages may contain "
+            "personal data. Do not share or save this console output."
+        )
     config = config or load_config()
     token_key(config)  # fail at startup on a bad token_style / token_rotation
     upstreams = {**DEFAULT_UPSTREAMS, **(upstreams or {})}
@@ -207,6 +284,8 @@ def build_app(
                     status_code=503,
                 )
             body = json.dumps(scrubbed, ensure_ascii=False).encode("utf-8")
+            if show_messages:
+                _show_messages(provider, "outgoing scrubbed", scrubbed)
 
         streaming = False  # a stream deletes the mapping itself, once it has ended
         try:
@@ -227,6 +306,7 @@ def build_app(
                 return Response(f"pii-airlock: upstream request failed — {exc}",
                                 status_code=502)
 
+            _normalize_sse_headers(upstream_resp)
             resp_headers = {
                 k: v for k, v in upstream_resp.headers.items()
                 if k.lower() not in _DROP_RESPONSE_HEADERS
@@ -242,6 +322,7 @@ def build_app(
                         mapping,
                         mapping_store=mapping_store,
                         map_key=map_key,
+                        show_messages=show_messages,
                     ),
                     status_code=upstream_resp.status_code,
                     headers=resp_headers,
@@ -263,6 +344,8 @@ def build_app(
                     data = json.loads(raw)
                     data = adapter.restore_response(data, mapping.restore)
                     raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
+                    if show_messages:
+                        _show_messages(provider, "incoming restored", data)
                 except ValueError:
                     pass  # not JSON after all (e.g. an error page) — pass through
             return Response(raw, status_code=upstream_resp.status_code, headers=resp_headers)
@@ -287,33 +370,49 @@ def build_app(
 
 
 async def _restore_stream(
-    upstream_resp, adapter, mapping, mapping_store=None, map_key: str | None = None
+    upstream_resp, adapter, mapping, mapping_store=None, map_key: str | None = None,
+    *, show_messages: bool = False,
 ):
     """Yield SSE events with tokens restored, reassembling tokens split across chunks.
 
     Each text channel (choice, content block, tool call) is restored separately;
     held-back tails are released before their block/choice closes.
     """
-    state = StreamState(mapping.restore)
     buffer = ""
+    previous_cr = False
     try:
+        state = StreamState(mapping.restore)
         async for text in upstream_resp.aiter_text():
-            # Normalize CRLF so event boundaries split regardless of provider style.
-            # (SSE clients accept LF; data lines are single JSON lines, so this is safe.)
-            buffer += text.replace("\r\n", "\n")
+            if not text:
+                continue
+            # A CR was already normalized; discard its LF even across HTTP chunks.
+            if previous_cr and text.startswith("\n"):
+                text = text[1:]
+            previous_cr = text.endswith("\r")
+            buffer += text.replace("\r\n", "\n").replace("\r", "\n")
             while "\n\n" in buffer:
                 event, _, buffer = buffer.partition("\n\n")
-                yield restore_sse_event(event, adapter, state)
+                restored = restore_sse_event(event, adapter, state)
+                if show_messages:
+                    _show_sse_messages(adapter.name, restored)
+                yield restored
         if buffer.strip():
-            yield restore_sse_event(buffer, adapter, state)
+            restored = restore_sse_event(buffer, adapter, state)
+            if show_messages:
+                _show_sse_messages(adapter.name, restored)
+            yield restored
         # Truncated stream: release whatever is still held back.
         tail = format_sse(adapter.finish(state))
         if tail:
+            if show_messages:
+                _show_sse_messages(adapter.name, tail)
             yield tail
     finally:
-        await upstream_resp.aclose()
-        if map_key is not None and mapping_store is not None:
-            mapping_store.delete(map_key)
+        try:
+            await upstream_resp.aclose()
+        finally:
+            if map_key is not None and mapping_store is not None:
+                mapping_store.delete(map_key)
 
 
 def run(
@@ -322,6 +421,8 @@ def run(
     config: Config | None = None,
     upstreams: dict[str, str] | None = None,
     engine=None,
+    *,
+    show_messages: bool = False,
 ) -> None:
     """Run the gateway with uvicorn (blocking).
 
@@ -335,6 +436,7 @@ def run(
 
     if engine is None:
         engine = ScrubEngine(config or load_config())
-    app = build_app(engine.config, upstreams, engine=engine)  # checks the settings first
+    app = build_app(engine.config, upstreams, engine=engine,
+                    show_messages=show_messages)  # checks the settings first
     engine.load()
-    uvicorn.run(app, host=host, port=port, log_level="warning")
+    uvicorn.run(app, host=host, port=port, log_level="warning", access_log=False)
