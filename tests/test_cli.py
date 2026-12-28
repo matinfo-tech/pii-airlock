@@ -803,6 +803,57 @@ def test_doctor_reports_a_project_that_is_not_trusted(project, monkeypatch):
     assert "`pii-airlock trust`" in report
 
 
+@pytest.mark.parametrize("extra,show_messages", [([], False), (["--show-messages"], True)],
+                         ids=["default-off", "enabled"])
+def test_proxy_passes_show_messages_to_run(monkeypatch, extra, show_messages):
+    from typer.testing import CliRunner
+
+    from pii_airlock import engine, proxy
+    from pii_airlock.cli import services
+
+    config = _fake_config({"en": "en_model"})
+    fake_engine = object()
+    calls = []
+
+    def build_engine(passed_config):
+        assert passed_config is config
+        return fake_engine
+
+    monkeypatch.setattr(services, "_build_config", lambda lang, threshold: config)
+    monkeypatch.setattr(engine, "ScrubEngine", build_engine)
+    monkeypatch.setattr(proxy, "run", lambda **kwargs: calls.append(kwargs))
+
+    result = CliRunner().invoke(cli.app, ["proxy", *extra])
+
+    assert result.exit_code == 0, result.output
+    assert calls == [{
+        "host": "127.0.0.1",
+        "port": 8745,
+        "upstreams": None,
+        "engine": fake_engine,
+        "show_messages": show_messages,
+    }]
+    assert calls[0]["show_messages"] is show_messages
+    assert not hasattr(config, "show_messages")
+
+
+def test_proxy_help_warns_about_personal_data(monkeypatch):
+    from typer.testing import CliRunner
+
+    from pii_airlock.cli import services
+
+    monkeypatch.setattr(
+        services, "_build_config", lambda *_a: pytest.fail("--help must not load settings")
+    )
+
+    result = CliRunner().invoke(cli.app, ["proxy", "--help"])
+
+    assert result.exit_code == 0, result.output
+    help_text = " ".join(unstyle(result.output).replace("│", " ").split())
+    assert "--show-messages" in help_text
+    assert "Restored incoming text may expose personal data." in help_text
+
+
 def test_daemon_status_says_when_hooks_pause_new_starts(monkeypatch):
     from pii_airlock import daemon
 

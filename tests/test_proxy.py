@@ -5,9 +5,12 @@ Skipped entirely if the optional proxy deps (httpx/starlette) aren't installed.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import warnings
+from collections.abc import AsyncIterator
+from contextlib import nullcontext
 
 import pytest
 
@@ -17,7 +20,8 @@ pytest.importorskip("starlette")
 import httpx  # noqa: E402
 
 from pii_airlock.mapping import Mapping  # noqa: E402
-from pii_airlock.proxy import build_app  # noqa: E402
+from pii_airlock.payload import get_adapter  # noqa: E402
+from pii_airlock.proxy import _restore_stream, build_app  # noqa: E402
 
 
 class FakeEngine:
@@ -66,10 +70,42 @@ class CountingStore:
         self.deleted += 1
 
 
-def _app(handler):
+class FakeStreamResponse:
+    """Expose exact text chunks, including empty ones, without HTTPX buffering."""
+
+    def __init__(self, chunks: list[str], *, close_error: Exception | None = None):
+        self.chunks = chunks
+        self.close_error = close_error
+        self.close_calls = 0
+
+    async def aiter_text(self) -> AsyncIterator[str]:
+        for chunk in self.chunks:
+            yield chunk
+
+    async def aclose(self) -> None:
+        self.close_calls += 1
+        if self.close_error is not None:
+            raise self.close_error
+
+
+def _response_delta(text: str) -> str:
+    chunk = {"type": "response.output_text.delta", "output_index": 0,
+             "content_index": 0, "delta": text}
+    return f"event: response.output_text.delta\ndata: {json.dumps(chunk)}\n\n"
+
+
+def _response_deltas(sse: str) -> list[str]:
+    return [
+        json.loads(line[5:].strip())["delta"]
+        for line in sse.splitlines()
+        if line.startswith("data:") and line[5:].strip() != "[DONE]"
+    ]
+
+
+def _app(handler, **options):
     transport = httpx.MockTransport(handler)
     client = httpx.AsyncClient(transport=transport)
-    return build_app(engine=FakeEngine(), client=client)
+    return build_app(engine=FakeEngine(), client=client, **options)
 
 
 def _client(app):
@@ -185,6 +221,111 @@ def test_streaming_handles_crlf_event_boundaries():
         if line.startswith("data:") and "[DONE]" not in line:
             text += json.loads(line[5:].strip())["choices"][0]["delta"].get("content", "")
     assert text == "call Alice"
+
+
+@pytest.mark.parametrize("separator_chunks", [
+    ("\n", "\n"),
+    ("\r\n", "\r\n"),
+    ("\r", "", "\n\r", "", "\n"),
+    ("\r", "", "\r"),
+    ("\r", "\n", "\n"),
+    ("\n", "\r", "\n"),
+])
+def test_streaming_handles_chunked_event_boundaries(separator_chunks):
+    mapping = Mapping()
+    token = mapping.token_for("PERSON", "Alice")
+    first = _response_delta("call " + token[:4]).removesuffix("\n\n")
+    second = _response_delta(token[4:]).removesuffix("\n\n")
+    cut = first.index(token[:4]) + 2
+    upstream = FakeStreamResponse([
+        "", first[:cut], "", first[cut:], *separator_chunks,
+        "", second, *separator_chunks, "data: [DONE]", *separator_chunks, "",
+    ])
+
+    async def consume() -> list[str]:
+        return [part async for part in _restore_stream(upstream, get_adapter("openai"), mapping)]
+
+    events = asyncio.run(consume())
+    assert len(events) == 3
+    assert _response_deltas("".join(events)) == ["call ", "Alice"]
+    assert events[-1] == "data: [DONE]\n\n"
+    assert "\r" not in "".join(events)
+    assert upstream.close_calls == 1
+
+
+@pytest.mark.parametrize("ending_chunks", [
+    (), ("\r",), ("\n",), ("\r", "", "\n"), ("\n", "\n"),
+])
+def test_streaming_flushes_the_final_event_and_held_tail_at_eof(ending_chunks):
+    mapping = Mapping()
+    token = mapping.token_for("PERSON", "Alice")
+    event = _response_delta("call " + token + " " + token[:4]).removesuffix("\n\n")
+    upstream = FakeStreamResponse([event, "", *ending_chunks])
+
+    async def consume() -> list[str]:
+        return [part async for part in _restore_stream(upstream, get_adapter("openai"), mapping)]
+
+    events = asyncio.run(consume())
+    assert _response_deltas("".join(events)) == ["call Alice ", token[:4]]
+    assert all(event.endswith("\n\n") for event in events)
+    assert upstream.close_calls == 1
+
+
+@pytest.mark.parametrize("early_close", [False, True])
+@pytest.mark.parametrize("close_raises", [False, True])
+def test_stream_cleanup_deletes_the_mapping_even_when_upstream_close_fails(
+    early_close, close_raises,
+):
+    store = CountingStore()
+    mapping = store.create()
+    token = mapping.token_for("PERSON", "Alice")
+    map_key = store.save(mapping)
+    upstream = FakeStreamResponse(
+        [_response_delta(token), "data: [DONE]\n\n"],
+        close_error=RuntimeError("upstream close failed") if close_raises else None,
+    )
+
+    async def consume() -> None:
+        stream = _restore_stream(upstream, get_adapter("openai"), mapping,
+                                 mapping_store=store, map_key=map_key)
+        assert _response_deltas(await anext(stream)) == ["Alice"]
+        assert upstream.close_calls == store.deleted == 0
+        context = (pytest.raises(RuntimeError, match="upstream close failed")
+                   if close_raises else nullcontext())
+        with context:
+            if early_close:
+                await stream.aclose()
+            else:
+                assert [part async for part in stream] == ["data: [DONE]\n\n"]
+        # Check before asyncio.run shuts down any remaining async generators.
+        assert upstream.close_calls == 1
+        assert store.deleted == 1
+
+    asyncio.run(consume())
+
+
+def test_stream_cleanup_runs_when_stream_state_construction_fails(monkeypatch):
+    from pii_airlock import proxy
+
+    store = CountingStore()
+    mapping = store.create()
+    map_key = store.save(mapping)
+    upstream = FakeStreamResponse([])
+
+    def fail_state(restore):
+        raise RuntimeError("cannot initialize stream state")
+
+    monkeypatch.setattr(proxy, "StreamState", fail_state)
+
+    async def consume() -> None:
+        stream = _restore_stream(upstream, get_adapter("openai"), mapping,
+                                 mapping_store=store, map_key=map_key)
+        with pytest.raises(RuntimeError, match="cannot initialize stream state"):
+            await anext(stream)
+        assert upstream.close_calls == 1
+        assert store.deleted == 1
+
+    asyncio.run(consume())
 
 
 def test_non_generation_endpoint_passes_through():
@@ -417,14 +558,15 @@ def test_unparseable_generation_body_is_refused():
     assert resp.status_code == 400
 
 
-def test_responses_api_scrubbed_and_restored():
+@pytest.mark.parametrize("content_type", ["application/json", "application/json; charset=utf-8"])
+def test_responses_api_scrubbed_and_restored(content_type):
     seen = {}
 
     def upstream(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         seen["body"] = request.content.decode()
         token = body["input"][0]["content"][0]["text"].split("call ")[1]
-        return httpx.Response(200, headers={"content-type": "application/json"}, json={
+        return httpx.Response(200, headers={"content-type": content_type}, json={
             "object": "response",
             "output": [
                 {"type": "function_call", "name": "dial", "arguments": json.dumps({"who": token})},
@@ -433,8 +575,8 @@ def test_responses_api_scrubbed_and_restored():
         })
 
     client = _client(_app(upstream))
-    resp = client.post("/openai/v1/responses", json={
-        "model": "x", "instructions": "Alice is the user",
+    resp = client.post("/openai/v1/responses", headers={"accept": "TEXT/EVENT-STREAM"}, json={
+        "model": "x", "stream": True, "instructions": "Alice is the user",
         "input": [
             {"role": "user", "content": [{"type": "input_text", "text": "call Alice"}]},
             {"type": "function_call_output", "call_id": "c", "output": "Alice's file"},
@@ -442,9 +584,85 @@ def test_responses_api_scrubbed_and_restored():
     })
     assert resp.status_code == 200
     assert "Alice" not in seen["body"]
+    assert resp.headers["content-type"] == content_type
     out = resp.json()["output"]
     assert json.loads(out[0]["arguments"]) == {"who": "Alice"}
     assert out[1]["content"][0]["text"] == "ok Alice"
+
+
+@pytest.mark.parametrize("content_type,accept,path", [
+    ("text/event-stream", None, "v1/responses"),
+    ("TeXt/EvEnT-StReAm", None, "v1/responses/"),
+    (" \tTEXT/EVENT-STREAM \t; charset=utf-8 \t", None, "v1/responses"),
+    (None, "TEXT/EVENT-STREAM", "v1/responses"),
+    ("", "application/json, Text/Event-Stream; q=0.9", "v1/responses"),
+    (" \t ", "text/event-stream", "v1/responses"),
+    ("Application/Octet-Stream; charset=utf-8", "TEXT/EVENT-STREAM", "v1/responses"),
+    (" Text/Plain ; charset=utf-8 ", "application/json, TEXT/EVENT-STREAM; q=0.9",
+     "compat/responses///?source=test"),
+])
+def test_responses_sse_content_type_is_normalized_and_restored(content_type, accept, path):
+    seen = {}
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        token = json.loads(request.content)["input"]
+        seen["sent"] = token
+        sse = (_response_delta("call " + token[:4]) + _response_delta(token[4:])
+               + "data: [DONE]\n\n")
+        headers = {} if content_type is None else {"content-type": content_type}
+        return httpx.Response(200, headers=headers, content=sse.encode())
+
+    client = _client(_app(upstream))
+    client.headers.pop("accept", None)
+    resp = client.post(
+        f"/openai/{path}",
+        headers={} if accept is None else {"accept": accept},
+        json={"model": "x", "input": "Alice"},
+    )
+    assert resp.status_code == 200
+    assert re.fullmatch(r"<PERSON_\d{6}>", seen["sent"])
+    assert resp.headers["content-type"].startswith("text/event-stream")
+    assert _response_deltas(resp.text) == ["call ", "Alice"]
+    assert resp.text.endswith("data: [DONE]\n\n")
+
+
+@pytest.mark.parametrize("method,path,status,content_type,accept", [
+    ("POST", "v1/responses", 200, None, None),
+    ("POST", "v1/responses", 200, "", None),
+    ("POST", "v1/responses", 200, "text/plain", None),
+    ("POST", "v1/responses", 200, " APPLICATION/OCTET-STREAM ; charset=utf-8 ",
+     "application/json"),
+    ("POST", "v1/responses", 200, "text/plain; charset=utf-8", "application/json"),
+    ("POST", "v1/responses", 200, "application/x-custom", "text/event-stream"),
+    ("GET", "v1/responses", 200, "text/plain", "text/event-stream"),
+    ("PUT", "v1/responses", 200, " Text/Event-Stream ; charset=utf-8 ", "text/event-stream"),
+    ("POST", "v1/responses", 201, "application/octet-stream", "text/event-stream"),
+    ("POST", "v1/responses", 400, "TEXT/EVENT-STREAM", "text/event-stream"),
+    ("POST", "v1/chat/completions", 200, "text/plain", "text/event-stream"),
+    ("POST", "v1/responses/resp-1", 200, "TEXT/EVENT-STREAM", "text/event-stream"),
+    ("POST", "v1/notresponses", 200, None, "text/event-stream"),
+])
+def test_responses_sse_normalization_does_not_guess_outside_its_scope(
+    method, path, status, content_type, accept,
+):
+    seen = {}
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        token = json.loads(request.content)["input"]
+        seen["body"] = (_response_delta(token) + "data: [DONE]\n\n").encode()
+        headers = {} if content_type is None else {"content-type": content_type}
+        return httpx.Response(status, headers=headers, content=seen["body"])
+
+    client = _client(_app(upstream))
+    client.headers.pop("accept", None)
+    resp = client.request(
+        method, f"/openai/{path}",
+        headers={} if accept is None else {"accept": accept},
+        json={"model": "x", "stream": True, "input": "Alice"},
+    )
+    assert resp.status_code == status
+    assert resp.headers.get("content-type") == content_type
+    assert resp.content == seen["body"]
 
 
 def test_anthropic_tool_result_scrubbed_and_stream_restored():
@@ -564,16 +782,25 @@ class LoadingEngine(FakeEngine):
             raise self.error
 
 
-def test_run_loads_the_models_before_the_port_opens(monkeypatch):
+@pytest.mark.parametrize("show_messages", [False, True])
+def test_run_loads_the_models_before_the_port_opens(monkeypatch, capsys, show_messages):
     uvicorn = pytest.importorskip("uvicorn")
     from pii_airlock import proxy
 
     calls: list[str] = []
-    monkeypatch.setattr(uvicorn, "run", lambda app, **options: calls.append("serve"))
 
-    proxy.run(engine=LoadingEngine(calls))
+    def serve(app, **options):
+        calls.append("serve")
+        assert options == {
+            "host": "127.0.0.1", "port": 8745, "log_level": "warning", "access_log": False,
+        }
+
+    monkeypatch.setattr(uvicorn, "run", serve)
+
+    proxy.run(engine=LoadingEngine(calls), show_messages=show_messages)
 
     assert calls == ["load", "serve"]
+    assert ("--show-messages" in capsys.readouterr().err) is show_messages
 
 
 def test_the_gateway_does_not_start_when_a_model_cannot_load(monkeypatch):
@@ -596,3 +823,192 @@ def test_the_gateway_does_not_start_when_a_model_cannot_load(monkeypatch):
     assert calls == ["load"]  # never served
     assert "pii-airlock: en_core_web_md is not installed" in result.output
     assert "Traceback" not in result.output
+
+
+def _shown_messages(console: str, provider: str, direction: str) -> list[str]:
+    prefix = f"[pii-airlock] {provider} {direction}: "
+    return [json.loads(line[len(prefix):]) for line in console.splitlines()
+            if line.startswith(prefix)]
+
+
+@pytest.mark.parametrize("show_messages", [False, True])
+@pytest.mark.parametrize("wire_format,provider,path", [
+    ("chat", "openai", "v1/chat/completions"),
+    ("responses", "openai", "v1/responses"),
+    ("anthropic", "anthropic", "v1/messages"),
+    ("gemini", "gemini", "v1beta/models/x:generateContent"),
+])
+def test_show_messages_displays_only_scrubbed_outgoing_and_restored_incoming_text(
+    capsys, show_messages, wire_format, provider, path,
+):
+    text = "call Alice\ncafé\x1b[31m"
+    messages = {
+        "chat": {"messages": [{"role": "user", "content": text}]},
+        "responses": {"input": text},
+        "anthropic": {"messages": [{"role": "user", "content": [
+            {"type": "text", "text": text}]}]},
+        "gemini": {"contents": [{"role": "user", "parts": [{"text": text}]}]},
+    }
+    seen = {}
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen["body"] = request.content.decode()
+        match = re.search(r"<PERSON_\d{6}>", seen["body"])
+        assert match is not None
+        token = match.group(0)
+        seen["scrubbed"] = text.replace("Alice", token)
+        reply = "reply " + token + "\ncafé\x1b[31m"
+        replies = {
+            "chat": {"choices": [{"message": {"role": "assistant", "content": reply}}]},
+            "responses": {"output": [{"type": "message", "content": [
+                {"type": "output_text", "text": reply}]}]},
+            "anthropic": {"content": [{"type": "text", "text": reply}]},
+            "gemini": {"candidates": [{"content": {"parts": [{"text": reply}]}}]},
+        }
+        assert request.headers["authorization"] == "Bearer fake-http-credential"
+        assert body["tools"][0]["authorization_token"] == "fake-body-credential"
+        return httpx.Response(200, json={
+            **replies[wire_format],
+            "metadata": {"text": "fake-response-metadata"},
+            "authorization_token": "fake-response-credential",
+            "encrypted_content": "fake-encrypted-content",
+            "item": {"type": "thinking", "text": "fake-signed-thinking",
+                     "signature": "fake-signature"},
+            "part": {"type": "image", "source": {"data": "fake-binary-content"}},
+        })
+
+    resp = _client(_app(upstream, show_messages=show_messages)).post(
+        f"/{provider}/{path}",
+        headers={"authorization": "Bearer fake-http-credential"},
+        json={"model": "x", **messages[wire_format],
+              "metadata": {"text": "fake-request-metadata"},
+              "tools": [{"type": "mcp", "authorization_token": "fake-body-credential"}]},
+    )
+    assert resp.status_code == 200
+    assert "Alice" not in seen["body"]
+    assert "reply Alice" in resp.text
+    assert resp.json()["authorization_token"] == "fake-response-credential"
+    console = capsys.readouterr()
+    assert console.out == ""
+    if not show_messages:
+        assert console.err == ""
+        return
+    assert "personal data" in console.err
+    assert _shown_messages(console.err, provider, "outgoing scrubbed") == [seen["scrubbed"]]
+    assert _shown_messages(console.err, provider, "incoming restored") == [
+        "reply Alice\ncafé\x1b[31m"]
+    assert "\x1b" not in console.err
+    assert "\\u001b" in console.err and "café" in console.err
+    assert "fake-" not in console.err
+
+
+@pytest.mark.parametrize("show_messages", [False, True])
+def test_show_messages_displays_sse_after_restoration(capsys, show_messages):
+    seen = {}
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        seen["input"] = json.loads(request.content)["input"]
+        token = seen["input"].removeprefix("call ")
+        sse = (_response_delta("call " + token[:4]) + _response_delta(token[4:])
+               + "data: [DONE]\n\n")
+        return httpx.Response(200, headers={"content-type": "text/plain"}, content=sse.encode())
+
+    resp = _client(_app(upstream, show_messages=show_messages)).post(
+        "/openai/v1/responses", headers={"accept": "text/event-stream"},
+        json={"model": "x", "stream": True, "input": "call Alice"},
+    )
+    assert resp.status_code == 200
+    assert _response_deltas(resp.text) == ["call ", "Alice"]
+    console = capsys.readouterr()
+    assert console.out == ""
+    if show_messages:
+        assert _shown_messages(console.err, "openai", "outgoing scrubbed") == [seen["input"]]
+        assert _shown_messages(console.err, "openai", "incoming restored") == ["call ", "Alice"]
+    else:
+        assert console.err == ""
+
+
+@pytest.mark.parametrize("ending", ["\n\n", ""])
+def test_show_messages_displays_stream_text_immediately_and_flushes_held_tails(capsys, ending):
+    mapping = Mapping()
+    token = mapping.token_for("PERSON", "Alice")
+    event = _response_delta("call " + token + " " + token[:4]).removesuffix("\n\n") + ending
+    upstream = FakeStreamResponse([event])
+
+    async def consume() -> None:
+        stream = _restore_stream(upstream, get_adapter("openai"), mapping, show_messages=True)
+        first = await anext(stream)
+        assert _response_deltas(first) == ["call Alice "]
+        assert upstream.close_calls == 0
+        assert _shown_messages(capsys.readouterr().err, "openai", "incoming restored") == [
+            "call Alice "]
+        rest = "".join([part async for part in stream])
+        assert _response_deltas(rest) == [token[:4]]
+        assert _shown_messages(capsys.readouterr().err, "openai", "incoming restored") == [
+            token[:4]]
+        assert upstream.close_calls == 1
+
+    asyncio.run(consume())
+
+
+@pytest.mark.parametrize("content_type,body", [
+    ("text/html", b"<html>fake-unparsed-secret</html>"),
+    ("text/event-stream", b": fake-comment-secret\n\ndata: fake-unparsed-secret\n\n"
+     b'data: "fake-scalar-secret"\n\ndata: [DONE]\n\n'),
+])
+def test_show_messages_does_not_display_unparsed_responses(capsys, content_type, body):
+    def upstream(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": content_type}, content=body)
+
+    resp = _client(_app(upstream, show_messages=True)).post(
+        "/openai/v1/chat/completions", json={"messages": [{"role": "user", "content": "Alice"}]},
+    )
+    assert resp.status_code == 200
+    assert resp.content == body
+    console = capsys.readouterr()
+    assert _shown_messages(console.err, "openai", "incoming restored") == []
+    assert "fake-" not in console.err
+
+
+@pytest.mark.parametrize("passthrough", [False, True])
+def test_show_messages_does_not_display_refused_or_passthrough_bodies(capsys, passthrough):
+    from pii_airlock.config import Config
+
+    hits = []
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        hits.append(request.content)
+        return httpx.Response(200, json={"message": "fake-unscrubbed-reply"})
+
+    config = Config(passthrough_paths=["openai/v1/files"] if passthrough else [])
+    resp = _client(_app(upstream, config=config, show_messages=True)).post(
+        "/openai/v1/files", content=b"fake-unscrubbed-body",
+    )
+    assert resp.status_code == (200 if passthrough else 403)
+    assert hits == ([b"fake-unscrubbed-body"] if passthrough else [])
+    console = capsys.readouterr()
+    assert "fake-" not in console.err
+    assert "outgoing scrubbed" not in console.err and "incoming restored" not in console.err
+
+
+def test_show_messages_console_failure_does_not_break_roundtrip_or_mapping_cleanup(monkeypatch):
+    from pii_airlock import proxy
+
+    class ClosedConsole:
+        def write(self, text):
+            raise BrokenPipeError("console closed")
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        text = json.loads(request.content)["input"]
+        return httpx.Response(200, json={"output": [{"content": [{"text": text}]}]})
+
+    store = CountingStore()
+    with monkeypatch.context() as patch:
+        patch.setattr(proxy.sys, "stderr", ClosedConsole())
+        resp = _client(_app(upstream, mapping_store=store, show_messages=True)).post(
+            "/openai/v1/responses", json={"input": "Alice"},
+        )
+    assert resp.status_code == 200
+    assert resp.json()["output"][0]["content"][0]["text"] == "Alice"
+    assert store.deleted == 1

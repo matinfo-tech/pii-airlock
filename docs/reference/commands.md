@@ -41,7 +41,12 @@ A cheat sheet. Run any command with `--help` for the full list of options.
 | `pii-airlock proxy --port 8800` | Use another port |
 | `pii-airlock proxy --host 0.0.0.0` | Listen on all network interfaces. Only do this if you understand the exposure. |
 | `pii-airlock proxy --lang fr,en` | Languages to look for |
+| `pii-airlock proxy --show-messages` | Show scrubbed outgoing and restored incoming message text on stderr. **May expose personal data.** |
 | `--openai-url`, `--anthropic-url`, `--gemini-url` | Send to a different upstream address |
+
+`--show-messages` is off by default and never saved in configuration. It creates no message log file
+automatically, but capturing or redirecting stderr can persist sensitive text. Do not share the output.
+See [Gateway message display](/use/gateway#inspect-message-text-opt-in) for the format and privacy warning.
 
 ## Hooks (Claude Code and Copilot)
 
